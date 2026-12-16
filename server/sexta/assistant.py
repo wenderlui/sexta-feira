@@ -119,6 +119,30 @@ def build_context(s: Settings, panel: dict[str, Any]) -> str:
     u = panel.get("usdtbrl")
     if u:
         lines.append(f"USDT/BRL: R$ {u.get('price')} (fonte {u.get('source')}).")
+    d = panel.get("usdbrl")
+    if d:
+        lines.append(f"Dólar comercial USD/BRL: R$ {d.get('price')} (fonte {d.get('source')}).")
+    car = panel.get("car")
+    if car and car.get("configured"):
+        bits = [f"{'travado' if car.get('travado') else 'DESTRAVADO'}",
+                f"motor {'ligado' if car.get('motor') else 'desligado'}"]
+        if car.get("combustivel") is not None:
+            bits.append(f"combustível {car['combustivel']}%")
+        if car.get("autonomia_km") is not None:
+            bits.append(f"autonomia {car['autonomia_km']} km")
+        if car.get("portas_abertas"):
+            bits.append("porta aberta: " + ", ".join(car["portas_abertas"]))
+        lines.append(f"Carro ({car.get('nome') or 'carro'}, último envio {car.get('atualizado')}): " + ", ".join(bits) + ".")
+    tcg = panel.get("tcg")
+    if tcg and tcg.get("configured"):
+        for jogo, nome in (("pokemon", "Pokémon"), ("lorcana", "Lorcana")):
+            j = (tcg.get("jogos") or {}).get(jogo) or {}
+            if j.get("total_usd") is not None:
+                top = ", ".join(f"{c['nome']} US$ {c['usd']}" for c in (j.get("top") or [])[:3])
+                lines.append(f"Coleção {nome}: {j.get('copias')} cartas, vale US$ {j['total_usd']}" + (f"; mais valiosas: {top}" if top else "") + ".")
+    recados = panel.get("recados")
+    if recados:
+        lines.append("Recados no painel: " + "; ".join((r.get("texto") or r.get("link") or "foto")[:80] for r in recados) + ".")
     return "Dados do painel (já atualizados, use sem buscar):\n" + "\n".join(lines)
 
 

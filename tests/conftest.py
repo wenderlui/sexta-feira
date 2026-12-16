@@ -63,13 +63,50 @@ class FakeUpstream:
         self.ollama_generate: list[dict] = []
         self.ollama_loaded: list[str] = []
         self.govee_calls: list = []
+        self.bot_calls = []
+
+    bot_calls: list
+
+    def bot(self, request: httpx.Request) -> httpx.Response:
+        self.bot_calls.append((request.method, request.url.path))
+        if request.headers.get("x-painel-token") != "ponte-secreta-123":
+            return httpx.Response(401, json={"erro": "token"})
+        path = request.url.path
+        if path == "/saude":
+            return httpx.Response(200, json={"ok": True, "carro": True, "blink": True, "colecoes": True})
+        if path == "/carro":
+            return httpx.Response(200, json={"configurado": True, "nome": "Santa Fe", "travado": False, "motor": False,
+                                             "combustivel": 28, "autonomia_km": 300, "portas_abertas": [],
+                                             "atualizado": "2026-12-16T10:00:00Z", "local": {"lat": 42.6, "lon": -71.3}})
+        if path == "/cameras":
+            return httpx.Response(200, json={"configurado": True, "sistemas": [{"id": 7, "nome": "Casa", "armado": True}],
+                                             "cameras": [{"id": "42", "nome": "Garage", "ativa": True, "bateria": "ok",
+                                                          "temperatura_f": 68, "foto_em": "2026-12-16T15:00:00Z"}]})
+        if path == "/cameras/42/foto":
+            return httpx.Response(200, content=b"\xff\xd8GUARDADA", headers={"content-type": "image/jpeg"})
+        if path == "/cameras/42/foto-nova" and request.method == "POST":
+            return httpx.Response(200, content=b"\xff\xd8NOVA", headers={"content-type": "image/jpeg"})
+        if path in ("/cameras/armar", "/cameras/desarmar"):
+            return httpx.Response(200, json={"ok": True, "texto": path})
+        if path == "/colecoes":
+            return httpx.Response(200, json={"configurado": True, "jogos": {
+                "pokemon": {"total_usd": 201.11, "copias": 4, "unicas": 3, "top": [{"nome": "Charizard ex", "usd": 100}]},
+                "lorcana": None}})
+        return httpx.Response(404, json={"erro": "rota"})
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         host = request.url.host
         self.calls[host] = self.calls.get(host, 0) + 1
         self.last_request[host] = request
-        if host in self.fail:
+        if host in self.fail or (host == "127.0.0.1" and request.url.port == 8787 and "bot" in self.fail):
             return httpx.Response(503)
+        if host == "127.0.0.1" and request.url.port == 8787:
+            return self.bot(request)
+        if host == "economia.awesomeapi.com.br":
+            return httpx.Response(200, json={"USDBRL": {"bid": "5.4321", "ask": "5.4400", "high": "5.5",
+                                                        "low": "5.4", "pctChange": "-0.35"}})
+        if host == "api.frankfurter.dev":
+            return httpx.Response(200, json={"base": "USD", "date": "2026-12-16", "rates": {"BRL": 5.41}})
         if host == "api.open-meteo.com":
             return httpx.Response(200, json=WEATHER)
         if host == "api.coingecko.com":
@@ -191,9 +228,15 @@ def alerts(tmp_path):
 
 
 @pytest.fixture
-def client(upstream, search, news, store, alerts):
+def inbox(tmp_path):
+    from sexta.inbox import Inbox
+    return Inbox(tmp_path / "recados")
+
+
+@pytest.fixture
+def client(upstream, search, news, store, alerts, inbox):
     http = httpx.AsyncClient(transport=httpx.MockTransport(upstream.handler))
     app = create_app(settings=Settings(), client=http, search=search, news=news,
-                     transcriber=FakeEars(), speaker=FakeMouth(), store=store, alerts=alerts)
+                     transcriber=FakeEars(), speaker=FakeMouth(), store=store, alerts=alerts, inbox=inbox)
     with TestClient(app) as c:
         yield c

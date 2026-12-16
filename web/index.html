@@ -62,7 +62,9 @@
     </section>
 
     <section class="panel usdt" aria-labelledby="usdt-title">
-      <h2 id="usdt-title"><span>USDT / BRL</span> <em id="usdt-change"></em></h2>
+      <h2 id="usdt-title"><span>MERCADO</span> <em id="usdt-change"></em></h2>
+      <div class="fx-row" id="usd-row"><span class="fx-name">DÓLAR</span><span class="fx-val">R$ <b id="usd-price" class="num">--</b></span><em id="usd-change"></em></div>
+      <div class="fx-label">USDT / BRL</div>
       <div class="price-big"><small>R$</small> <span id="usdt-price" class="num">--</span></div>
       <svg id="usdt-spark" class="spark big" viewBox="0 0 200 48" preserveAspectRatio="none" aria-hidden="true"></svg>
       <div class="convert" id="usdt-convert"></div>
@@ -100,6 +102,12 @@
         <button id="alert-ok" class="btn">VISTO</button>
       </div>
 
+      <div class="note-banner" id="note-banner" role="status" hidden>
+        <img id="note-photo" alt="Foto enviada pelo celular" hidden>
+        <div><b id="note-title">RECADO</b><span id="note-text"></span><a id="note-link" target="_blank" rel="noopener noreferrer" hidden></a></div>
+        <button id="note-ok" class="btn">VISTO</button>
+      </div>
+
       <div class="chat">
         <ol id="chat-log" class="chat-log" aria-live="polite"></ol>
         <form id="chat-form" class="chat-form" autocomplete="off">
@@ -118,6 +126,30 @@
       </table>
     </section>
 
+    <section class="panel cams-mini" aria-labelledby="cams-title">
+      <h2 id="cams-title"><span>CÂMERAS</span> <em id="cams-meta"></em></h2>
+      <div class="cam-grid" id="cam-grid-mini"><p class="muted">Carregando…</p></div>
+    </section>
+  </main>
+
+  <main class="casa-page" id="page-casa" aria-label="Casa, carro e cartas" hidden>
+    <section class="panel cams-big" aria-labelledby="camsbig-title">
+      <h2 id="camsbig-title"><span>CÂMERAS</span> <em id="cams-meta-big"></em>
+        <button class="btn small" id="cams-arm" type="button" hidden></button></h2>
+      <div class="cam-grid big" id="cam-grid-big"></div>
+    </section>
+    <section class="panel car" aria-labelledby="car-title">
+      <h2 id="car-title"><span>CARRO</span> <em id="car-meta"></em></h2>
+      <div id="car-body" class="car-body"><p class="muted">Carregando…</p></div>
+    </section>
+    <section class="panel tcg" aria-labelledby="tcg-title">
+      <h2 id="tcg-title"><span>CARTAS</span> <em id="tcg-meta"></em></h2>
+      <div id="tcg-body" class="tcg-body"><p class="muted">Carregando…</p></div>
+    </section>
+    <section class="panel inbox" aria-labelledby="inbox-title">
+      <h2 id="inbox-title"><span>RECADOS</span> <em id="inbox-meta"></em></h2>
+      <ol id="inbox-list" class="inbox-list"></ol>
+    </section>
     <section class="panel system" aria-labelledby="system-title">
       <h2 id="system-title"><span>SISTEMA</span> <em id="system-uptime"></em></h2>
       <div class="bars">
@@ -131,11 +163,24 @@
     </section>
   </main>
 
+  <div id="cam-view" class="modal cam-view" role="dialog" aria-modal="true" aria-labelledby="cam-view-title" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="cam-view-title">CÂMERA</h2>
+        <div><button class="btn" id="cam-view-new" type="button">FOTO NOVA</button>
+          <button id="cam-view-close" type="button" aria-label="Fechar câmera">FECHAR</button></div>
+      </div>
+      <img id="cam-view-img" alt="">
+      <p class="muted" id="cam-view-meta"></p>
+    </div>
+  </div>
+
   <nav class="controls" aria-label="Controles">
     <button id="btn-camera" class="toggle" aria-pressed="false"><span class="dot"></span>CÂMERA</button>
     <button id="btn-mic" class="toggle mic" aria-pressed="false" title="Ouvindo. Toque para silenciar o microfone."><span class="dot"></span><span class="lbl">OUVINDO</span></button>
     <button id="btn-talk" class="talk" aria-label="Segure para falar">FALAR</button>
     <button id="btn-mute" class="toggle" aria-pressed="false" title="Ela responde só por escrito"><span class="dot"></span>SEM VOZ</button>
+    <button id="btn-page" class="ghost" aria-controls="page-casa" aria-pressed="false">▦ CASA</button>
     <button id="btn-fullscreen" class="ghost">TELA CHEIA</button>
     <button id="btn-settings" class="ghost" aria-haspopup="dialog" aria-controls="settings">⚙ AJUSTES</button>
   </nav>
@@ -150,6 +195,7 @@
         <button role="tab" aria-selected="true" data-tab="tab-casa">CASA</button>
         <button role="tab" aria-selected="false" data-tab="tab-conexoes">CONEXÕES</button>
         <button role="tab" aria-selected="false" data-tab="tab-cameras">CÂMERAS</button>
+        <button role="tab" aria-selected="false" data-tab="tab-recados">RECADOS</button>
         <button role="tab" aria-selected="false" data-tab="tab-voz">VOZ</button>
         <button role="tab" aria-selected="false" data-tab="tab-sobre">DADOS</button>
       </div>
@@ -183,6 +229,15 @@
             <pre id="ha-yaml"></pre>
           </details>
         </section>
+        <section id="tab-recados" role="tabpanel" hidden>
+          <p>Mande do celular e aparece na hora aqui. Pelo WhatsApp, para o bot: <b>!painel comprar leite</b>, uma foto com a legenda <b>!painel</b>, ou <i>"manda pro painel: dentista quinta 15h"</i>.</p>
+          <div class="field"><label for="inbox-token">Token dos recados</label>
+            <div class="token-row"><input id="inbox-token" type="password" readonly autocomplete="off"><button class="btn" type="button" id="inbox-token-show">MOSTRAR</button></div>
+            <small>No .env do bot: <code>SEXTA_TOKEN=</code> este valor. Também serve para um Atalho do iPhone.</small></div>
+          <details class="howto"><summary>Mandar de um Atalho do iPhone (sem WhatsApp)</summary>
+            <p>Atalhos › novo atalho › "Obter conteúdo de URL": método POST, URL <code id="inbox-url"></code>, cabeçalho <code>X-Sexta-Token</code> com o token, corpo JSON com <code>texto</code> (e, se quiser, <code>link</code>). Funciona com o iPhone no Tailscale.</p>
+          </details>
+        </section>
         <section id="tab-voz" role="tabpanel" hidden>
           <form id="voice-form">
             <div class="field"><label for="pref-engine">Voz</label>
@@ -209,5 +264,6 @@
   <script type="module" src="app.js"></script>
   <script type="module" src="voice.js"></script>
   <script type="module" src="settings.js"></script>
+  <script type="module" src="painel.js"></script>
 </body>
 </html>

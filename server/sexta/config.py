@@ -53,6 +53,9 @@ class Settings:
     weather_ttl: int = 3600
     crypto_ttl: int = 1800
     usdtbrl_ttl: int = 1800
+    tcg_ttl: int = 1800           # coleções de cartas (o bot recalcula a cada 10 min)
+    car_ttl: int = 300            # carro: último estado que ele mandou (não acorda o carro)
+    camera_refresh: int = 60      # o iPad recarrega a foto das câmeras a cada N s
     ollama_url: str = "http://127.0.0.1:11434"
     chat_model: str = "qwen3:8b"
     vision_model: str = "qwen2.5vl:7b"
@@ -77,6 +80,9 @@ class Settings:
             weather_ttl=int(env.get("SEXTA_WEATHER_TTL", cls.weather_ttl)),
             crypto_ttl=int(env.get("SEXTA_CRYPTO_TTL", cls.crypto_ttl)),
             usdtbrl_ttl=int(env.get("SEXTA_USDTBRL_TTL", cls.usdtbrl_ttl)),
+            tcg_ttl=int(env.get("SEXTA_TCG_TTL", cls.tcg_ttl)),
+            car_ttl=int(env.get("SEXTA_CAR_TTL", cls.car_ttl)),
+            camera_refresh=int(env.get("SEXTA_CAMERA_REFRESH", cls.camera_refresh)),
             ollama_url=env.get("OLLAMA_URL", cls.ollama_url).rstrip("/"),
             chat_model=env.get("SEXTA_CHAT_MODEL", cls.chat_model),
             vision_model=env.get("SEXTA_VISION_MODEL", cls.vision_model),

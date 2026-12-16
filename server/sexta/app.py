@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -22,7 +23,14 @@ from .tts import Speaker
 from .store import Store
 from .home import CATALOG, CATALOG_BY_ID, Home, HomeError
 from .cameras import Alerts, Watchman
-from fastapi.responses import FileResponse
+from .inbox import Inbox
+from . import market
+from .bot import BotError
+import base64
+import binascii
+import json
+import secrets
+from fastapi.responses import FileResponse, StreamingResponse
 
 
 class ChatMessage(BaseModel):
@@ -78,6 +86,22 @@ class ClientLog(BaseModel):
     msg: str
 
 
+class InboxIn(BaseModel):
+    texto: str = Field(default="", max_length=4000)
+    de: str = Field(default="", max_length=60)
+    link: str = Field(default="", max_length=500)
+    imagem: str | None = Field(default=None, max_length=8_000_000)  # JPEG/PNG em base64
+    tipo: str = Field(default="nota", pattern="^(nota|lembrete|link|foto|compra|alerta)$")
+    fixar: bool = False
+
+
+class InboxPatch(BaseModel):
+    visto: bool | None = None
+    fixado: bool | None = None
+
+
+
+
 def _setup_logging() -> None:
     log = logging.getLogger("sexta")
     if not log.handlers:
@@ -120,6 +144,7 @@ def create_app(
     speaker: Speaker | None = None,
     store: Store | None = None,
     alerts: Alerts | None = None,
+    inbox: Inbox | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     store = store or Store()
@@ -129,6 +154,7 @@ def create_app(
     state: dict = {}
     ears = transcriber or Transcriber(settings)
     mouth = speaker or Speaker(settings)
+    inbox = inbox or Inbox()
 
     async def _reaper():
         log = logging.getLogger("sexta")
@@ -254,11 +280,13 @@ def create_app(
     async def _panel() -> dict:
         """Dados do painel para dar contexto à IA (o que falhar fica de fora)."""
         out = {}
-        for key, fn in (("weather", weather), ("crypto", crypto), ("usdtbrl", usdtbrl)):
+        for key, fn in (("weather", weather), ("crypto", crypto), ("usdtbrl", usdtbrl), ("usdbrl", usdbrl),
+                        ("car", car), ("tcg", tcg_collections)):
             try:
                 out[key] = await fn()
             except HTTPException:
                 pass
+        out["recados"] = [i for i in reversed(inbox.items) if not i.get("visto")][:5]
         return out
 
     @app.post("/api/chat")
@@ -404,6 +432,8 @@ def create_app(
         except (ValueError, httpx.HTTPError) as exc:
             raise HTTPException(status_code=502, detail=f"Não consegui analisar a câmera: {exc}")
         logging.getLogger("sexta").info("Câmera %s: %s", ev.camera, result.get("motivo") or result.get("objetos"))
+        if result.get("alerta"):
+            inbox.publish("alerta", result)
         return result
 
     @app.get("/api/alerts")
@@ -435,6 +465,230 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         return saved
+
+    # ---------------- Mercado: dólar comercial ----------------
+    @app.get("/api/usdbrl")
+    async def usdbrl():
+        return await _serve("usdbrl", settings.usdtbrl_ttl, market.fetch_usdbrl)
+
+    # ---------------- Câmeras no painel (Blink pelo bot; outras pelo Home Assistant) ----------------
+    def _forget(*keys: str) -> None:
+        for k in keys:
+            cache._data.pop(k, None)
+
+    async def _cameras_from_bot(bot) -> dict:
+        data = await bot.json("/cameras")
+        if not data.get("configurado"):
+            return {"cameras": [], "sistemas": [], "configured": False,
+                    "detail": "Blink ainda não ligada ao bot (npm run casa -- blink)."}
+        cams = [{
+            "id": f"blink:{c['id']}", "name": c.get("nome"), "online": c.get("ativa", True),
+            "live": False, "bateria": c.get("bateria"), "foto_em": c.get("foto_em"),
+            "temperatura": round((c["temperatura_f"] - 32) * 5 / 9) if isinstance(c.get("temperatura_f"), (int, float)) else None,
+            "wifi": c.get("wifi"), "source": "Blink (bot)",
+        } for c in data.get("cameras", [])]
+        return {"cameras": cams, "sistemas": data.get("sistemas", []), "configured": True}
+
+    async def _cameras() -> dict:
+        bot = state["home"].bot()
+        if bot:
+            return await _cameras_from_bot(bot)
+        cams = await state["home"].cameras()
+        return {"cameras": [c for c in cams if not c.get("sistema")],
+                "sistemas": [{"id": c["id"], "nome": c["name"], "armado": c["state"] not in ("disarmed", "off")}
+                             for c in cams if c.get("sistema")], "configured": True}
+
+    @app.get("/api/cameras")
+    async def cameras_list():
+        try:
+            value, _ = await cache.get_or_fetch("cameras", 30, _cameras)
+        except (HomeError, BotError) as exc:
+            return {"cameras": [], "sistemas": [], "configured": False, "detail": str(exc)}
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=502, detail=f"Câmeras não responderam: {exc.__class__.__name__}")
+        return value
+
+    CAM_ID = re.compile(r"^(blink:\d{1,20}|camera\.[a-z0-9_]+)$")
+
+    async def _camera_jpeg(cam_id: str) -> bytes | None:
+        if cam_id.startswith("blink:"):
+            bot = state["home"].bot()
+            return await bot.image(f"/cameras/{cam_id[6:]}/foto") if bot else None
+        return await state["home"].camera_image(cam_id)
+
+    @app.get("/api/cameras/{cam_id}/image")
+    async def camera_image(cam_id: str):
+        if not CAM_ID.match(cam_id):
+            raise HTTPException(status_code=404, detail="Câmera inválida.")
+        try:
+            jpeg, _ = await cache.get_or_fetch(f"cam:{cam_id}", 20, lambda: _camera_jpeg(cam_id))
+        except (BotError, httpx.HTTPError) as exc:
+            raise HTTPException(status_code=502, detail=f"Sem imagem: {exc}")
+        if not jpeg:
+            raise HTTPException(status_code=404, detail="Sem imagem dessa câmera.")
+        return Response(content=jpeg, media_type="image/jpeg")
+
+    @app.post("/api/cameras/{cam_id}/refresh")
+    async def camera_refresh(cam_id: str):
+        """Foto nova agora (na Blink gasta um pouco de bateria, por isso só quando você toca)."""
+        if not CAM_ID.match(cam_id):
+            raise HTTPException(status_code=404, detail="Câmera inválida.")
+        try:
+            if cam_id.startswith("blink:"):
+                bot = state["home"].bot()
+                if not bot:
+                    raise HomeError("bot do WhatsApp não conectado")
+                jpeg = await bot.image(f"/cameras/{cam_id[6:]}/foto-nova", method="POST", timeout=60)
+                cache._data[f"cam:{cam_id}"] = (cache._clock(), jpeg)
+            else:
+                await state["home"].camera_refresh(cam_id)
+                _forget(f"cam:{cam_id}")
+        except (HomeError, BotError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        _forget("cameras")
+        return {"ok": True}
+
+    @app.post("/api/cameras/arm/{on}")
+    async def camera_arm(on: str):
+        bot = state["home"].bot()
+        if not bot:
+            raise HTTPException(status_code=400, detail="Armar e desarmar vem pelo bot do WhatsApp.")
+        try:
+            r = await bot.json("/cameras/armar" if on == "on" else "/cameras/desarmar", method="POST", timeout=60)
+        except BotError as exc:
+            raise HTTPException(status_code=502, detail=str(exc))
+        _forget("cameras")
+        return r
+
+    @app.get("/api/cameras/{entity}/live")
+    async def camera_live(entity: str):
+        """Vídeo ao vivo (MJPEG) para câmeras que o Home Assistant transmite (não as Blink)."""
+        target = state["home"].camera_stream_request(entity)
+        if not target:
+            raise HTTPException(status_code=404, detail="Câmera indisponível.")
+        url, headers = target
+        req = state["client"].build_request("GET", url, headers=headers, timeout=httpx.Timeout(10, read=None))
+        upstream = await state["client"].send(req, stream=True)
+        if upstream.status_code >= 400:
+            await upstream.aclose()
+            raise HTTPException(status_code=502, detail="Essa câmera não transmite ao vivo.")
+
+        async def body():
+            try:
+                async for chunk in upstream.aiter_raw():
+                    yield chunk
+            finally:
+                await upstream.aclose()
+
+        return StreamingResponse(body(), media_type=upstream.headers.get(
+            "content-type", "multipart/x-mixed-replace; boundary=frame"))
+
+    # ---------------- Carro e cartas (pelo bot do WhatsApp) ----------------
+    async def _from_bot(key: str, ttl: int, path: str) -> dict:
+        bot = state["home"].bot()
+        if not bot:
+            return {"configured": False, "detail": "Conecte o bot do WhatsApp em Ajustes > CONEXÕES."}
+        try:
+            value, cached = await cache.get_or_fetch(key, ttl, lambda: bot.json(path))
+        except BotError as exc:
+            raise HTTPException(status_code=502, detail=f"Bot: {exc}")
+        return {**value, "configured": value.get("configurado", True), "cached": cached}
+
+    @app.get("/api/car")
+    async def car():
+        return await _from_bot("car", settings.car_ttl, "/carro")
+
+    @app.get("/api/tcg")
+    async def tcg_collections():
+        return await _from_bot("tcg", settings.tcg_ttl, "/colecoes")
+
+    # ---------------- Recados: celular -> painel ----------------
+    def _inbox_token() -> str:
+        token = store.prefs.get("inbox_token")
+        if not token:
+            token = secrets.token_urlsafe(24)
+            store.set_prefs({"inbox_token": token})
+        return token
+
+    def _check_inbox(request: Request) -> None:
+        sent = request.headers.get("x-sexta-token") or ""
+        auth = request.headers.get("authorization") or ""
+        if auth.lower().startswith("bearer "):
+            sent = sent or auth[7:].strip()
+        if not sent or not secrets.compare_digest(sent, _inbox_token()):
+            raise HTTPException(status_code=401, detail="Token dos recados inválido.")
+
+    @app.post("/api/inbox")
+    async def inbox_add(body: InboxIn, request: Request):
+        """Para o bot do WhatsApp, Atalhos do iPhone etc. Cabeçalho X-Sexta-Token obrigatório."""
+        _check_inbox(request)
+        jpeg = None
+        if body.imagem:
+            raw = body.imagem.split(",", 1)[1] if body.imagem.startswith("data:") else body.imagem
+            try:
+                jpeg = base64.b64decode(raw, validate=True)
+            except (binascii.Error, ValueError):
+                raise HTTPException(status_code=422, detail="Imagem em base64 inválida.")
+        if not (body.texto.strip() or body.link.strip() or jpeg):
+            raise HTTPException(status_code=422, detail="Mande texto, link ou imagem.")
+        if body.link and not body.link.startswith(("http://", "https://")):
+            raise HTTPException(status_code=422, detail="O link precisa começar com http:// ou https://")
+        tipo = body.tipo if body.tipo != "nota" else ("foto" if jpeg else "link" if body.link and not body.texto else "nota")
+        item = inbox.add(body.texto, body.de, body.link, jpeg, tipo, body.fixar)
+        logging.getLogger("sexta").info("Recado de %s: %s", item["de"] or "?", item["texto"][:80])
+        return item
+
+    @app.get("/api/inbox")
+    async def inbox_list(limit: int = 30):
+        items = inbox.items[-max(1, min(limit, 100)):]
+        return {"items": list(reversed(items))}
+
+    @app.get("/api/inbox/token")
+    async def inbox_token():
+        return {"token": _inbox_token()}
+
+    @app.patch("/api/inbox/{item_id}")
+    async def inbox_patch(item_id: str, body: InboxPatch):
+        item = inbox.update(item_id, **{k: v for k, v in body.model_dump().items() if v is not None})
+        if not item:
+            raise HTTPException(status_code=404, detail="Recado não encontrado.")
+        return item
+
+    @app.delete("/api/inbox/{item_id}")
+    async def inbox_delete(item_id: str):
+        if not inbox.remove(item_id):
+            raise HTTPException(status_code=404, detail="Recado não encontrado.")
+        return {"ok": True}
+
+    @app.get("/api/inbox/{item_id}.jpg")
+    async def inbox_photo(item_id: str):
+        path = inbox.photo(item_id)
+        if not path:
+            raise HTTPException(status_code=404, detail="Sem foto.")
+        return FileResponse(path, media_type="image/jpeg")
+
+    @app.get("/api/events")
+    async def events(request: Request):
+        """Eventos ao vivo para o iPad (recados e alertas), sem precisar ficar perguntando."""
+        q = inbox.subscribe()
+
+        async def stream():
+            try:
+                yield "retry: 5000\n\n"
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    try:
+                        ev = await asyncio.wait_for(q.get(), timeout=25)
+                    except asyncio.TimeoutError:
+                        yield ": ping\n\n"
+                        continue
+                    yield f"event: {ev['type']}\ndata: {json.dumps(ev['data'], ensure_ascii=False)}\n\n"
+            finally:
+                inbox.unsubscribe(q)
+
+        return StreamingResponse(stream(), media_type="text/event-stream",
+                                 headers={"X-Accel-Buffering": "no"})
 
     @app.post("/api/log")
     async def client_log(entry: ClientLog):
@@ -478,6 +732,10 @@ def create_app(
                 "weather": settings.weather_ttl,
                 "crypto": settings.crypto_ttl,
                 "usdtbrl": settings.usdtbrl_ttl,
+                "usdbrl": settings.usdtbrl_ttl,
+                "tcg": settings.tcg_ttl,
+                "cameras": settings.camera_refresh,
+                "car": settings.car_ttl,
             },
         }
 
