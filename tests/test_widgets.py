@@ -149,3 +149,74 @@ def test_hourly_snapshot_only_updates_panel(client, upstream):
     assert ("POST", "/cameras/42/foto-nova") in upstream.bot_calls
     # a foto nova já aparece no painel
     assert client.get("/api/cameras/blink:42/image").content == b"\xff\xd8NOVA"
+
+
+# ---------------- Contingência: nada pode derrubar o painel ----------------
+def test_wallet_survives_rpc_down(client, upstream):
+    """RPC público e mempool fora do ar: mostra o cadastrado à mão e avisa do endereço."""
+    upstream.fail.update({"ethereum-rpc.publicnode.com", "eth.llamarpc.com", "1rpc.io", "mempool.space", "blockstream.info"})
+    client.put("/api/wallet/addresses", json={"enderecos": [{"endereco": ADDR, "nome": "MetaMask"}, {"endereco": "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"}]})
+    client.put("/api/portfolio", json={"itens": [{"symbol": "BTC", "qtd": 0.1, "tipo": "trade"}]})
+    r = client.get("/api/portfolio")
+    assert r.status_code == 200
+    p = r.json()
+    assert [i["fonte"] for i in p["itens"]] == ["manual"]
+    assert len(p["erros"]) == 2 and "MetaMask" in p["erros"][0]
+
+
+def test_wallet_survives_crypto_prices_down(client, upstream):
+    upstream.fail.add("api.coingecko.com")
+    client.put("/api/wallet/addresses", json={"enderecos": [{"endereco": ADDR}]})
+    p = client.get("/api/portfolio").json()
+    assert p["itens"] and p["var_24h_usd"] == 0  # sem preço: valores vazios, sem erro
+    assert client.get("/api/chart").status_code in (200, 502)
+
+
+def test_news_survives_translation_down(client, upstream):
+    from sexta import news
+    news._translated.clear()  # sem traduções guardadas de outro teste
+    upstream.fail.add("translate.googleapis.com")
+    d = client.get("/api/news").json()
+    lowell = d["regioes"][0]["itens"]
+    assert lowell and all(not i.get("traduzido") for i in lowell)  # fica o original em inglês
+
+
+def test_news_one_region_down(client, upstream):
+    upstream.fail.add("news.google.com")
+    assert client.get("/api/news").status_code == 502  # o widget mostra "Sem notícias agora"
+
+
+def test_bot_down_everything_answers(client, upstream):
+    from test_painel_novo import connect_bot
+    connect_bot(client)
+    upstream.fail.add("bot")
+    assert client.post("/api/car/travar").status_code == 502
+    assert client.get("/api/cameras").json()["cameras"] == []
+    assert client.post("/api/cameras/blink:42/refresh").status_code == 400
+    assert client.portal.call(client.app.state.snap_widget_cams) == []
+    assert client.get("/api/portfolio").status_code == 200
+    assert client.get("/api/weather").status_code == 200
+
+
+def test_ai_context_survives_everything_down(client, upstream):
+    upstream.fail.update({"api.coingecko.com", "news.google.com", "api.open-meteo.com", "economia.awesomeapi.com.br", "api.frankfurter.dev"})
+    r = client.post("/api/chat", json={"messages": [{"role": "user", "content": "oi"}]})
+    assert r.status_code == 200
+
+
+def test_invalid_inputs_rejected(client):
+    assert client.put("/api/portfolio", json={"itens": [], "precos": {"BTC": -1}}).status_code == 422
+    assert client.put("/api/portfolio", json={"itens": [], "precos": {"B-T": 10}}).status_code == 422
+    assert client.put("/api/wallet/addresses", json={"enderecos": [{"endereco": "0x123"}]}).status_code == 422
+    assert client.post("/api/car/ligar?c=abc").status_code == 422
+
+
+def test_translation_gives_up_on_local_ai_quickly(client, upstream):
+    """Google e IA local fora do ar: tenta a IA uma vez só e mostra o original."""
+    from sexta import news
+    news._translated.clear()
+    upstream.fail.update({"translate.googleapis.com", "127.0.0.1"})
+    before = upstream.calls.get("127.0.0.1", 0)
+    d = client.get("/api/news").json()
+    assert all(not i.get("traduzido") for i in d["regioes"][0]["itens"])
+    assert upstream.calls.get("127.0.0.1", 0) - before == 1

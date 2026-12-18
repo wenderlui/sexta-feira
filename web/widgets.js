@@ -25,7 +25,8 @@ async function loadWeather() {
   try {
     const w = await api("/api/weather");
     $("w-city").textContent = w.city;
-    $("w-icon").innerHTML = weatherSvg(w.code, w.is_day !== false);
+    if (w.code == null) $("w-icon").textContent = w.icon || "❔"; // servidor antigo: fica o emoji
+    else $("w-icon").innerHTML = weatherSvg(w.code, w.is_day !== false);
     // fundo do bloco acompanha o tempo: chuva, neve, sol ou estrelas caindo devagar
     const kind = weatherKind(w.code, w.is_day !== false);
     $("w-tempo").dataset.sky = kind;
@@ -56,11 +57,12 @@ $("w-car").addEventListener("click", async (ev) => {
   if (!b || b.disabled) return;
   if (b.dataset.confirm && !b.classList.contains("armed")) {
     for (const x of $("w-car").querySelectorAll(".armed")) x.classList.remove("armed");
-    b.classList.add("armed"); b.dataset.label = b.textContent; b.textContent = "CONFIRMA?";
-    setTimeout(() => { if (b.classList.contains("armed")) { b.classList.remove("armed"); b.textContent = b.dataset.label; } }, 4000);
+    const lab = b.querySelector("span");
+    b.classList.add("armed"); b.dataset.label = lab.textContent; lab.textContent = "CONFIRMA?";
+    setTimeout(() => { if (b.classList.contains("armed")) { b.classList.remove("armed"); lab.textContent = b.dataset.label; } }, 4000);
     return;
   }
-  if (b.dataset.label) b.textContent = b.dataset.label;
+  if (b.dataset.label) b.querySelector("span").textContent = b.dataset.label;
   b.classList.remove("armed");
   for (const x of $("w-car").querySelectorAll("[data-cmd]")) x.disabled = true;
   $("w-car-meta").textContent = "enviando ao carro…";
@@ -77,7 +79,7 @@ async function loadCar() {
     if (!c.configured) { box.innerHTML = `<p class="muted">${esc(c.detail || "Carro não ligado ao bot.")}</p>`; return; }
     const o = c.consumo?.ontem || {}, h = c.consumo?.hoje || {};
     const s = carSummary(c);
-    $("w-car-meta").textContent = `${c.nome || ""} · ${timeAgo(c.atualizado) || ""}`;
+    $("w-car-meta").textContent = timeAgo(c.atualizado) || "";
     const semDados = !o.tem_base && !o.leituras;
     const n = (v, d = 1) => Number(v ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: d });
     box.innerHTML = `
@@ -93,11 +95,11 @@ async function loadCar() {
         ${c.motor || c.ar?.ligado ? '<span class="eng">● LIGADO</span>' : ""}
         <span class="muted">${c.combustivel != null ? `⛽ ${c.combustivel}%` : ""}${c.autonomia_km != null ? ` · ${c.autonomia_km} km` : ""}</span></div>
       <div class="w-car-cmds" role="group" aria-label="Comandos do carro">
-        <button type="button" data-cmd="travar">🔒 TRANCAR</button>
-        <button type="button" data-cmd="destravar" data-confirm="1">🔓 ABRIR</button>
-        <button type="button" data-cmd="desligar" aria-label="Desligar o carro">⏻</button>
-        <button type="button" data-cmd="ligar" data-c="26" data-confirm="1" title="Liga o carro com o ar em 26 °C">🔥 AQUECER</button>
-        <button type="button" data-cmd="ligar" data-c="18" data-confirm="1" title="Liga o carro com o ar em 18 °C">❄️ ESFRIAR</button>
+        <button type="button" data-cmd="travar"><i>🔒</i><span>TRANCAR</span></button>
+        <button type="button" data-cmd="destravar" data-confirm="1"><i>🔓</i><span>ABRIR</span></button>
+        <button type="button" data-cmd="ligar" data-c="26" data-confirm="1" title="Liga o carro com o ar em 26 °C"><i>🔥</i><span>AQUECER</span></button>
+        <button type="button" data-cmd="ligar" data-c="18" data-confirm="1" title="Liga o carro com o ar em 18 °C"><i>❄️</i><span>ESFRIAR</span></button>
+        <button type="button" data-cmd="desligar"><i>⏻</i><span>DESLIGAR</span></button>
       </div>
       ${s.alerts.length ? `<p class="car-alert">⚠️ ${esc(s.alerts.join(" · "))}</p>` : ""}`;
   } catch (e) { box.innerHTML = `<p class="muted">Sem dados do carro: ${esc(e.message)}</p>`; }

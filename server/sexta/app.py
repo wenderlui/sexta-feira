@@ -614,7 +614,11 @@ def create_app(
 
     async def snap_widget_cams() -> list[str]:
         """Tira foto nova das câmeras do painel. Só atualiza a tela: nada vai para o WhatsApp."""
-        cams = [c for c in (await _cameras()).get("cameras", []) if not c.get("live")]
+        try:
+            cams = [c for c in (await _cameras()).get("cameras", []) if not c.get("live")]
+        except (HomeError, BotError, httpx.HTTPError) as exc:
+            logging.getLogger("sexta").info("Câmeras indisponíveis agora: %s", exc)
+            return []
         done = []
         for cam_id in _widget_cams(cams):
             try:

@@ -73,7 +73,7 @@ async def _google(client: httpx.AsyncClient, text: str) -> str:
 
 
 async def _ollama(client: httpx.AsyncClient, url: str, model: str, text: str) -> str:
-    r = await client.post(f"{url}/api/generate", timeout=60, json={
+    r = await client.post(f"{url}/api/generate", timeout=25, json={
         "model": model, "stream": False, "think": False, "options": {"temperature": 0},
         "prompt": "Traduza esta manchete para português do Brasil. Responda só com a tradução.\n\n" + text})
     r.raise_for_status()
@@ -81,16 +81,21 @@ async def _ollama(client: httpx.AsyncClient, url: str, model: str, text: str) ->
 
 
 async def translate_titles(client: httpx.AsyncClient, itens: list[dict], ollama: tuple[str, str] | None = None) -> None:
-    """Traduz as manchetes em inglês (Google grátis; se falhar, a IA local). Sem tradução, fica o original."""
+    """Traduz as manchetes em inglês (Google grátis; se falhar, a IA local). Sem tradução, fica o original.
+
+    Se a IA local também falhar uma vez, as outras manchetes não tentam de novo (não trava o painel)."""
+    ia_ok = ollama is not None
     for it in itens:
         orig = it["titulo"]
         pt = _translated.get(orig)
         if pt is None:
-            for engine in (_google, _ollama) if ollama else (_google,):
+            for engine in (_google, _ollama) if ia_ok else (_google,):
                 try:
                     pt = await (engine(client, orig) if engine is _google else engine(client, *ollama, orig))
                 except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
                     pt = None
+                    if engine is _ollama:
+                        ia_ok = False
                 if pt:
                     break
             if pt:
