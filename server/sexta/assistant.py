@@ -150,6 +150,34 @@ def build_context(s: Settings, panel: dict[str, Any]) -> str:
             tit = "; ".join(f"{i['titulo']} ({i['fonte']})" for i in r.get("itens", [])[:3])
             if tit:
                 lines.append(f"Notícias de {r['nome']}: {tit}.")
+    cart = panel.get("carteira")
+    if cart and cart.get("itens"):
+        brl_txt = f" (R$ {cart['total_brl']})" if cart.get("total_brl") else ""
+        line = f"Carteira de cripto do usuário: total US$ {cart['total_usd']}{brl_txt}"
+        if cart.get("var_24h_usd") is not None:
+            line += f", variação em 24h US$ {cart['var_24h_usd']} ({cart.get('var_24h_pct')}%)"
+        if cart.get("lucro_usd"):
+            line += f", lucro sobre o preço médio US$ {cart['lucro_usd']}"
+        parts = []
+        for i in cart["itens"]:
+            if i.get("valor_usd") is None:
+                continue
+            p = f"{i['symbol']} {i['qtd']} = US$ {i['valor_usd']}"
+            if i.get("var_24h_pct") is not None:
+                p += f" ({i['var_24h_pct']}% em 24h)"
+            if i.get("lucro_pct") is not None:
+                p += f", lucro {i['lucro_pct']}%"
+            if i.get("tipo") == "trade":
+                p += ", trade"
+            parts.append(p)
+        lines.append(line + ". Moedas: " + "; ".join(parts) + ".")
+        lines.append("Ao analisar a carteira: use só esses números, diga o que subiu e o que caiu, aponte concentração "
+                     "e risco, dê dicas práticas e curtas, sem prometer lucro, e lembre que não é recomendação profissional.")
+    chart = panel.get("chart")
+    if chart and chart.get("series"):
+        sem = ", ".join(f"{x['symbol']} {x['change_7d']}%" for x in chart["series"] if x.get("change_7d") is not None)
+        if sem:
+            lines.append(f"Variação em 7 dias: {sem}.")
     recados = panel.get("recados")
     if recados:
         lines.append("Recados no painel: " + "; ".join((r.get("texto") or r.get("link") or "foto")[:80] for r in recados) + ".")

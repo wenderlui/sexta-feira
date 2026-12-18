@@ -86,6 +86,9 @@ class FakeUpstream:
             return httpx.Response(200, content=b"\xff\xd8GUARDADA", headers={"content-type": "image/jpeg"})
         if path == "/cameras/42/foto-nova" and request.method == "POST":
             return httpx.Response(200, content=b"\xff\xd8NOVA", headers={"content-type": "image/jpeg"})
+        if path.startswith("/carro/") and request.method == "POST" and path[7:] in ("travar", "destravar", "ligar", "desligar"):
+            self.bot_calls.append(("cmd", path[7:], request.url.params.get("c")))
+            return httpx.Response(200, json={"ok": True, "acao": path[7:], "mensagem": "🚗 ✅ Feito"})
         if path in ("/cameras/armar", "/cameras/desarmar"):
             return httpx.Response(200, json={"ok": True, "texto": path})
         if path == "/colecoes":
@@ -105,6 +108,25 @@ class FakeUpstream:
         if host == "economia.awesomeapi.com.br":
             return httpx.Response(200, json={"USDBRL": {"bid": "5.4321", "ask": "5.4400", "high": "5.5",
                                                         "low": "5.4", "pctChange": "-0.35"}})
+        if host.endswith("publicnode.com"):
+            # Ethereum: 1 ETH e nenhum token; Polygon: 100 POL e 250 USDT (6 casas)
+            calls = json.loads(request.content)
+            eth = host.startswith("ethereum")
+            out = []
+            for c in calls:
+                if c["method"] == "eth_getBalance":
+                    res = hex(10**18) if eth else hex(100 * 10**18)
+                else:
+                    usdt_poly = c["params"][0]["to"].lower() == "0xc2132d05d31c914a87c6611c10748aeb04b58e8f"
+                    res = hex(250 * 10**6) if (not eth and usdt_poly) else "0x" + "0" * 64
+                out.append({"jsonrpc": "2.0", "id": c["id"], "result": res})
+            return httpx.Response(200, json=out)
+        if host == "mempool.space":
+            return httpx.Response(200, json={"chain_stats": {"funded_txo_sum": 3_000_000, "spent_txo_sum": 1_000_000},
+                                             "mempool_stats": {"funded_txo_sum": 0, "spent_txo_sum": 0}})
+        if host == "translate.googleapis.com":
+            q = request.url.params["q"]
+            return httpx.Response(200, json=[[[f"PT: {q}", q, None, None]], None, "en"])
         if host == "news.google.com":
             region = "Bebedouro" if "Bebedouro" in request.url.params["q"] else "Lowell"
             rss = ("<rss><channel>"

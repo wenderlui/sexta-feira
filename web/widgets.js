@@ -2,6 +2,7 @@
 // Notícias (Lowell e Bebedouro); embaixo Cripto 7 dias + carteira e as câmeras Sala e Quarto.
 import { formatMoney, formatChange, formatTime, weekdayShort } from "./format.js";
 import { timeAgo, carSummary, chartModel, nearestAt, brl } from "./painel-format.js";
+import { weatherSvg, weatherKind } from "./weather-anim.js";
 
 const $ = (id) => document.getElementById(id);
 const sexta = window.sexta;
@@ -24,7 +25,13 @@ async function loadWeather() {
   try {
     const w = await api("/api/weather");
     $("w-city").textContent = w.city;
-    $("w-icon").textContent = w.icon;
+    $("w-icon").innerHTML = weatherSvg(w.code, w.is_day !== false);
+    // fundo do bloco acompanha o tempo: chuva, neve, sol ou estrelas caindo devagar
+    const kind = weatherKind(w.code, w.is_day !== false);
+    $("w-tempo").dataset.sky = kind;
+    const n = /chuva|garoa|tempestade/.test(kind) ? 26 : kind === "neve" ? 22 : /lua/.test(kind) ? 14 : 0;
+    $("w-sky").innerHTML = Array.from({ length: n }, () =>
+      `<i style="left:${(Math.random() * 100).toFixed(1)}%;animation-delay:${(-Math.random() * 4).toFixed(2)}s;animation-duration:${(kind === "neve" ? 5 + Math.random() * 4 : /lua/.test(kind) ? 2 + Math.random() * 3 : 0.7 + Math.random() * 0.5).toFixed(2)}s;top:${/lua/.test(kind) ? (Math.random() * 90).toFixed(1) + "%" : "-10px"}"></i>`).join("");
     $("w-temp").textContent = Math.round(w.temperature);
     $("w-desc").textContent = w.description;
     $("w-extra").textContent = `Sensação ${Math.round(w.feels_like)}° · Umidade ${w.humidity}% · Vento ${Math.round(w.wind_kmh)} km/h`;
@@ -40,16 +47,29 @@ async function loadFx() {
     $("w-usd-chg").textContent = d.change_24h != null ? `${ch.text} hoje` : d.source;
     $("w-usd-chg").className = ch.cls;
   } catch { $("w-usd").textContent = "--"; }
-  try {
-    const u = await api("/api/usdtbrl");
-    $("w-usdt").textContent = formatMoney(u.price);
-    const ch = formatChange(u.change_24h);
-    $("w-usdt-chg").textContent = u.change_24h != null ? `${ch.text} 24h` : u.source;
-    $("w-usdt-chg").className = ch.cls;
-  } catch { $("w-usdt").textContent = "--"; }
 }
 
 // ---------------- Carro: gasto de ontem ----------------
+// Comandos do carro: abrir e ligar pedem um segundo toque (em 4 s) para confirmar
+$("w-car").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-cmd]");
+  if (!b || b.disabled) return;
+  if (b.dataset.confirm && !b.classList.contains("armed")) {
+    for (const x of $("w-car").querySelectorAll(".armed")) x.classList.remove("armed");
+    b.classList.add("armed"); b.dataset.label = b.textContent; b.textContent = "CONFIRMA?";
+    setTimeout(() => { if (b.classList.contains("armed")) { b.classList.remove("armed"); b.textContent = b.dataset.label; } }, 4000);
+    return;
+  }
+  if (b.dataset.label) b.textContent = b.dataset.label;
+  b.classList.remove("armed");
+  for (const x of $("w-car").querySelectorAll("[data-cmd]")) x.disabled = true;
+  $("w-car-meta").textContent = "enviando ao carro…";
+  try {
+    const r = await api(`/api/car/${b.dataset.cmd}${b.dataset.c ? `?c=${b.dataset.c}` : ""}`, { method: "POST" });
+    sexta.setStatus?.(r.mensagem || "Comando enviado ao carro.");
+  } catch (e) { sexta.setStatus?.(`Carro: ${e.message}`); }
+  finally { loadCar(); }
+});
 async function loadCar() {
   const box = $("w-car");
   try {
@@ -59,17 +79,27 @@ async function loadCar() {
     const s = carSummary(c);
     $("w-car-meta").textContent = `${c.nome || ""} · ${timeAgo(c.atualizado) || ""}`;
     const semDados = !o.tem_base && !o.leituras;
+    const n = (v, d = 1) => Number(v ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: d });
     box.innerHTML = `
-      <div class="w-car-label">GASTO DE ONTEM</div>
-      ${semDados ? `<p class="muted">Ainda juntando dados: o painel começa a medir a partir de hoje (lê o carro a cada 15 min).</p>` : `
-      <div class="w-car-big"><b class="num">${String(o.litros ?? 0).replace(".", ",")}</b><span>litros</span></div>
-      <div class="w-car-row"><span>${String(o.galoes ?? 0).replace(".", ",")} gal</span><span><b>US$ ${formatMoney(o.custo_usd ?? 0)}</b></span>
-        <span>${o.km ?? 0} km</span></div>
-      ${o.km_por_litro ? `<div class="w-car-row muted"><span>${String(o.km_por_litro).replace(".", ",")} km/l</span><span>${o.mpg ?? "--"} mpg</span></div>` : ""}`}
-      <div class="w-car-row muted"><span>Hoje: ${String(h.litros ?? 0).replace(".", ",")} L · ${h.km ?? 0} km</span>
-        <span>${c.travado ? "🔒" : "🔓"} ${c.autonomia_km != null ? `${c.autonomia_km} km` : ""}</span></div>
-      ${s.alerts.length ? `<p class="car-alert">⚠️ ${esc(s.alerts.join(" · "))}</p>` : ""}
-      ${c.combustivel != null ? `<div class="w-car-fuel"><span>⛽ ${c.combustivel}%</span><div class="track"><div style="width:${c.combustivel}%" class="${c.combustivel < 25 ? "hot" : ""}"></div></div></div>` : ""}`;
+      <div class="w-car-label">GASTO DE ONTEM${o.dia ? ` · ${esc(new Date(o.dia + "T12:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }))}` : ""}</div>
+      ${semDados ? `<p class="muted">Ainda juntando dados: o primeiro dia completo aparece amanhã.</p>` : `
+      <div class="w-car-duo">
+        <div><b class="num">${n(o.galoes, 2)}</b><span>galões</span></div>
+        <div><b class="num">US$ ${formatMoney(o.custo_usd ?? 0)}</b><span>a US$ ${n(c.consumo?.preco_galao_usd, 2)}/gal</span></div>
+      </div>
+      <div class="w-car-row muted"><span>${n(o.litros)} L</span><span>${o.km ?? 0} km</span>
+        ${o.mpg ? `<span>${n(o.mpg)} mpg</span>` : ""}</div>`}
+      <div class="w-car-state"><span class="lock ${c.travado ? "on" : "off"}">${c.travado ? "🔒 TRANCADO" : "🔓 DESTRANCADO"}</span>
+        ${c.motor || c.ar?.ligado ? '<span class="eng">● LIGADO</span>' : ""}
+        <span class="muted">${c.combustivel != null ? `⛽ ${c.combustivel}%` : ""}${c.autonomia_km != null ? ` · ${c.autonomia_km} km` : ""}</span></div>
+      <div class="w-car-cmds" role="group" aria-label="Comandos do carro">
+        <button type="button" data-cmd="travar">🔒 TRANCAR</button>
+        <button type="button" data-cmd="destravar" data-confirm="1">🔓 ABRIR</button>
+        <button type="button" data-cmd="desligar" aria-label="Desligar o carro">⏻</button>
+        <button type="button" data-cmd="ligar" data-c="26" data-confirm="1" title="Liga o carro com o ar em 26 °C">🔥 AQUECER</button>
+        <button type="button" data-cmd="ligar" data-c="18" data-confirm="1" title="Liga o carro com o ar em 18 °C">❄️ ESFRIAR</button>
+      </div>
+      ${s.alerts.length ? `<p class="car-alert">⚠️ ${esc(s.alerts.join(" · "))}</p>` : ""}`;
   } catch (e) { box.innerHTML = `<p class="muted">Sem dados do carro: ${esc(e.message)}</p>`; }
 }
 
@@ -80,7 +110,7 @@ async function loadNews() {
     const n = await api("/api/news");
     box.innerHTML = n.regioes.map((r) => `<div class="w-news-col"><h3>${esc(r.nome.toUpperCase())}</h3>
       <ol>${(r.itens || []).slice(0, 4).map((i) => `<li><a href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${esc(i.titulo)}</a>
-        <small>${esc(i.fonte)}${i.data ? ` · ${esc(timeAgo(i.data))}` : ""}</small></li>`).join("") || '<li class="muted">Sem notícias agora.</li>'}</ol></div>`).join("");
+        <small>${esc(i.fonte)}${i.data ? ` · ${esc(timeAgo(i.data))}` : ""}${i.traduzido ? ' · <span class="tr" title="${esc(i.original)}">traduzido do inglês</span>' : ""}</small></li>`).join("") || '<li class="muted">Sem notícias agora.</li>'}</ol></div>`).join("");
     $("w-news-meta").textContent = n.fonte;
   } catch (e) { box.innerHTML = `<p class="muted">Sem notícias agora: ${esc(e.message)}</p>`; }
 }
@@ -131,25 +161,41 @@ async function loadChart() {
 window.addEventListener("resize", () => { if (document.body.dataset.page === "widgets") drawChart(); });
 
 // ---------------- Carteira e trade ----------------
+let lastPortfolio = null;
+const pctTxt = (v) => (v == null ? "" : `${v > 0 ? "+" : ""}${v.toFixed(1).replace(".", ",")}%`);
 async function loadWallet() {
   const body = $("w-wallet");
   try {
-    const p = await api("/api/portfolio");
+    const p = lastPortfolio = await api("/api/portfolio");
     if (!p.configured) {
-      body.innerHTML = `<tr><td class="muted">Cadastre suas moedas em ⚙ AJUSTES › CARTEIRA.</td></tr>`;
-      $("w-wallet-total").textContent = ""; return;
+      body.innerHTML = `<tr><td class="muted">Coloque o endereço da carteira em ⚙ AJUSTES › CARTEIRA.</td></tr>`;
+      $("w-wallet-total").textContent = ""; $("w-wallet-day").textContent = ""; return;
     }
     const order = [...p.itens].sort((a, b) => (a.tipo === b.tipo ? (b.valor_usd || 0) - (a.valor_usd || 0) : a.tipo === "carteira" ? -1 : 1));
     body.innerHTML = order.map((i) => {
-      const ch = formatChange(i.lucro_pct);
-      return `<tr><td><span class="tag ${i.tipo}">${i.tipo === "trade" ? "TRADE" : "HOLD"}</span> ${esc(i.symbol)}</td>
-        <td class="num">${esc(String(i.qtd).replace(".", ","))}</td><td class="num">US$ ${formatMoney(i.valor_usd)}</td>
-        <td class="${ch.cls}">${i.lucro_pct != null ? ch.text : ""}</td></tr>`;
-    }).join("");
-    const l = formatChange(p.total_usd && p.lucro_usd != null ? (p.lucro_usd / (p.total_usd - p.lucro_usd)) * 100 : null);
+      const d = formatChange(i.var_24h_pct), l = formatChange(i.lucro_pct);
+      const qtd = Number(i.qtd).toLocaleString("pt-BR", { maximumFractionDigits: i.qtd < 1 ? 6 : 2 });
+      return `<tr><td><span class="tag ${i.tipo}">${i.tipo === "trade" ? "TRADE" : "HOLD"}</span> ${esc(i.symbol)}${i.redes ? ` <small class="muted" title="${esc(i.redes.join(", "))}">⛓</small>` : ""}</td>
+        <td class="num">${esc(qtd)}</td><td class="num">US$ ${formatMoney(i.valor_usd)}</td>
+        <td class="${d.cls}" title="24 horas">${pctTxt(i.var_24h_pct)}</td>
+        <td class="${l.cls}" title="lucro sobre o preço médio">${i.lucro_pct != null ? l.text : ""}</td></tr>`;
+    }).join("") || `<tr><td class="muted">Nenhum saldo encontrado nos endereços.</td></tr>`;
+    const l = formatChange(p.total_usd && p.lucro_usd ? (p.lucro_usd / (p.total_usd - p.lucro_usd)) * 100 : null);
     $("w-wallet-total").innerHTML = `US$ ${formatMoney(p.total_usd)}${p.total_brl ? ` · ${brl(p.total_brl)}` : ""} <span class="${l.cls}">${p.lucro_usd ? l.text : ""}</span>`;
+    const day = formatChange(p.var_24h_pct);
+    const parts = [];
+    if (p.var_24h_usd != null) parts.push(`<span class="${day.cls}">24h ${p.var_24h_usd >= 0 ? "+" : "−"}US$ ${formatMoney(Math.abs(p.var_24h_usd))} (${pctTxt(p.var_24h_pct)})</span>`);
+    if (p.maior_alta) parts.push(`<span class="up">▲ ${esc(p.maior_alta.symbol)} ${pctTxt(p.maior_alta.pct)}</span>`);
+    if (p.maior_queda) parts.push(`<span class="down">▼ ${esc(p.maior_queda.symbol)} ${pctTxt(p.maior_queda.pct)}</span>`);
+    if (p.erros?.length) parts.push(`<span class="muted" title="${esc(p.erros.join(" · "))}">⚠ endereço sem resposta</span>`);
+    $("w-wallet-day").innerHTML = parts.join(" · ");
   } catch (e) { body.innerHTML = `<tr><td class="muted">${esc(e.message)}</td></tr>`; }
 }
+// A Sexta-feira lê a carteira (os dados vão junto no contexto) e comenta em voz alta
+$("w-wallet-ai")?.addEventListener("click", () => {
+  sexta.ask?.("Analise minha carteira de cripto agora: o que subiu e o que caiu nas últimas 24 horas e nos 7 dias, "
+    + "como está o lucro sobre o preço médio, a concentração entre as moedas e os riscos. Dê 3 dicas curtas e objetivas.");
+});
 
 // ---------------- Câmeras Sala e Quarto ----------------
 let camList = [], chosen = [];
@@ -236,11 +282,45 @@ function walletRow(i = {}) {
 }
 async function loadWalletEditor() {
   try {
-    const p = await api("/api/portfolio");
-    $("wallet-rows").replaceChildren(...(p.itens.length ? p.itens : [{}]).map(walletRow));
+    const [p, a] = await Promise.all([api("/api/portfolio"), api("/api/wallet/addresses")]);
+    const manual = p.itens.filter((i) => i.fonte !== "endereço");
+    $("wallet-rows").replaceChildren(...(manual.length ? manual : [{}]).map(walletRow));
+    $("addr-rows").replaceChildren(...(a.enderecos.length ? a.enderecos : [{}]).map(addrRow));
+    const chain = p.itens.filter((i) => i.fonte === "endereço");
+    $("avg-box").hidden = !chain.length;
+    $("avg-rows").replaceChildren(...chain.map((i) => {
+      const lab = document.createElement("label");
+      lab.innerHTML = `<span>${esc(i.symbol)}</span><input type="number" step="any" min="0" name="${esc(i.symbol)}" placeholder="US$" value="${esc(p.precos_medios?.[i.symbol] ?? "")}" aria-label="Preço médio de ${esc(i.symbol)} em dólar">`;
+      return lab;
+    }));
   } catch (e) { $("wallet-saved").textContent = e.message; }
   if (!camList.length) loadCams();
 }
+function addrRow(a = {}) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td><input name="nome" value="${esc(a.nome || "")}" placeholder="MetaMask" maxlength="30" aria-label="Nome"></td>
+    <td><input name="endereco" value="${esc(a.endereco || "")}" placeholder="0x… ou bc1…" spellcheck="false" autocomplete="off" aria-label="Endereço público"></td>
+    <td><button type="button" class="btn" aria-label="Apagar endereço">✕</button></td>`;
+  tr.querySelector("button").addEventListener("click", () => tr.remove());
+  return tr;
+}
+$("addr-add")?.addEventListener("click", () => $("addr-rows").append(addrRow()));
+$("addr-save")?.addEventListener("click", async () => {
+  const enderecos = [...$("addr-rows").querySelectorAll("tr")].map((tr) => Object.fromEntries(
+    [...tr.querySelectorAll("input")].map((x) => [x.name, x.value.trim()]))).filter((x) => x.endereco);
+  $("addr-saved").textContent = "Lendo os saldos…";
+  try {
+    await api("/api/wallet/addresses", { method: "PUT", body: JSON.stringify({ enderecos }) });
+    $("addr-saved").textContent = "Salvo no PC."; await loadWallet(); loadWalletEditor();
+  } catch (e) { $("addr-saved").textContent = e.message; }
+});
+$("avg-save")?.addEventListener("click", async () => {
+  const precos = Object.fromEntries([...$("avg-rows").querySelectorAll("input")].filter((x) => x.value).map((x) => [x.name, Number(x.value)]));
+  const itens = (lastPortfolio?.itens || []).filter((i) => i.fonte === "manual")
+    .map(({ symbol, qtd, preco_medio, tipo, nota }) => ({ symbol, qtd, preco_medio, tipo, nota }));
+  try { await api("/api/portfolio", { method: "PUT", body: JSON.stringify({ itens, precos }) }); $("addr-saved").textContent = "Preços médios salvos."; loadWallet(); }
+  catch (e) { $("addr-saved").textContent = e.message; }
+});
 $("wallet-add")?.addEventListener("click", () => $("wallet-rows").append(walletRow()));
 $("wallet-save")?.addEventListener("click", async () => {
   const itens = [...$("wallet-rows").querySelectorAll("tr")].map((tr) => Object.fromEntries(
@@ -271,7 +351,11 @@ window.addEventListener("sexta:page", (e) => { if (e.detail === "widgets") { loa
 loadAll();
 every(loadWeather, 1800, 2);
 every(loadFx, 1800, 2);
-every(loadCar, 300, 3);
+every(loadCar, 600, 3); // trava e autonomia; o gasto de ontem só muda uma vez por dia
+(function carDaily() {
+  const next = new Date(); next.setHours(24, 5, 0, 0); // 00:05 do dia seguinte
+  setTimeout(() => { loadCar(); carDaily(); }, next - Date.now());
+})();
 every(loadNews, 1800, 4);
 every(() => { loadChart(); loadWallet(); }, 1800, 2);
 every(loadCams, 120, 5);

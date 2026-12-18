@@ -39,7 +39,7 @@ function showPage(page) {
   if (!PAGES.includes(page)) page = "widgets";
   document.body.dataset.page = page;
   for (const id of PAGES) $(`page-${id}`).hidden = id !== page;
-  for (const b of document.querySelectorAll(".pager [data-page]")) b.setAttribute("aria-selected", String(b.dataset.page === page));
+  for (const b of document.querySelectorAll(".pager [data-page]")) b.setAttribute("aria-pressed", String(b.dataset.page === page));
   try { localStorage.setItem(PAGE_KEY, page); } catch { /* ok */ }
   if (page === "casa") { loadCameras(); loadCar(); loadTcg(); loadInbox(); }
   window.dispatchEvent(new CustomEvent("sexta:page", { detail: page }));
@@ -239,6 +239,7 @@ function renderInbox() {
   const unseen = notes.filter((n) => !n.visto).length;
   $("inbox-meta").textContent = unseen ? `${unseen} novo(s)` : `${notes.length}`;
   $("btn-page").classList.toggle("has-news", unseen > 0);
+  $("btn-settings").classList.toggle("has-news", unseen > 0);
   const fresh = sorted.find((n) => !n.visto);
   if (fresh) showNote(fresh); else hideNote();
 }

@@ -62,14 +62,56 @@ def parse_rss(xml_text: str, limit: int = 6) -> list[dict[str, Any]]:
     return out[:limit]
 
 
-async def fetch_news(client: httpx.AsyncClient, regions: list[dict]) -> dict[str, Any]:
+GOOGLE_TRANSLATE = "https://translate.googleapis.com/translate_a/single"
+_translated: dict[str, str] = {}  # memória: a mesma manchete não é traduzida duas vezes
+
+
+async def _google(client: httpx.AsyncClient, text: str) -> str:
+    r = await client.get(GOOGLE_TRANSLATE, params={"client": "gtx", "sl": "en", "tl": "pt", "dt": "t", "q": text}, timeout=10)
+    r.raise_for_status()
+    return "".join(part[0] for part in r.json()[0] if part and part[0]).strip()
+
+
+async def _ollama(client: httpx.AsyncClient, url: str, model: str, text: str) -> str:
+    r = await client.post(f"{url}/api/generate", timeout=60, json={
+        "model": model, "stream": False, "think": False, "options": {"temperature": 0},
+        "prompt": "Traduza esta manchete para português do Brasil. Responda só com a tradução.\n\n" + text})
+    r.raise_for_status()
+    return (r.json().get("response") or "").strip().strip('"')
+
+
+async def translate_titles(client: httpx.AsyncClient, itens: list[dict], ollama: tuple[str, str] | None = None) -> None:
+    """Traduz as manchetes em inglês (Google grátis; se falhar, a IA local). Sem tradução, fica o original."""
+    for it in itens:
+        orig = it["titulo"]
+        pt = _translated.get(orig)
+        if pt is None:
+            for engine in (_google, _ollama) if ollama else (_google,):
+                try:
+                    pt = await (engine(client, orig) if engine is _google else engine(client, *ollama, orig))
+                except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+                    pt = None
+                if pt:
+                    break
+            if pt:
+                if len(_translated) > 500:
+                    _translated.clear()
+                _translated[orig] = pt
+        if pt:
+            it.update(titulo=pt, original=orig, traduzido=True)
+
+
+async def fetch_news(client: httpx.AsyncClient, regions: list[dict], ollama: tuple[str, str] | None = None) -> dict[str, Any]:
     out, ok = [], False
     for r in regions:
         params = {"q": f"{r['q']} when:7d", **LOCALES[r["lang"]]}
         try:
             resp = await client.get(GOOGLE_NEWS, params=params, timeout=12)
             resp.raise_for_status()
-            out.append({"nome": r["nome"], "itens": parse_rss(resp.text)})
+            itens = parse_rss(resp.text)
+            if r["lang"] != "pt":
+                await translate_titles(client, itens, ollama)
+            out.append({"nome": r["nome"], "itens": itens})
             ok = True
         except (httpx.HTTPError, ET.ParseError) as exc:
             out.append({"nome": r["nome"], "itens": [], "erro": exc.__class__.__name__})

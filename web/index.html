@@ -15,6 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
+  <script src="theme.js"></script>
   <title>Sexta-feira</title>
 </head>
 <body data-state="idle">
@@ -40,27 +41,39 @@
       <span class="chip" id="chip-ai"><i></i>IA</span>
       <span class="chip" id="chip-voice"><i></i>VOZ</span>
       <span class="status" id="status" role="status"></span>
+      <nav class="qbar" aria-label="Comandos">
+        <div class="pager" aria-label="Telas">
+          <button class="qb" data-page="widgets" aria-pressed="true" title="Painel" aria-label="Painel"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg></button>
+          <button class="qb" data-page="sexta" aria-pressed="false" title="Sexta-feira" aria-label="Sexta-feira"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></button>
+          <button class="qb" data-page="casa" aria-pressed="false" id="btn-page" title="Casa" aria-label="Casa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7M6 9.5V20h12V9.5"/></svg></button>
+        </div>
+        <button id="btn-mic" class="qb toggle mic" aria-pressed="false" title="Ouvindo. Toque para silenciar o microfone."><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg><span class="lbl sr-only">OUVINDO</span></button>
+        <button id="btn-talk" class="qb talk" aria-label="Segure para falar" title="Segure para falar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></button>
+        <button id="btn-mute" class="qb toggle" aria-pressed="false" title="Sem voz: ela responde só por escrito" aria-label="Sem voz"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="slash" d="M16 9l5 6M21 9l-5 6"/></svg></button>
+        <button id="btn-camera" class="qb toggle" aria-pressed="false" title="Câmera do iPad" aria-label="Câmera do iPad"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="12" height="10" rx="2"/><path d="m15 11 6-3v8l-6-3"/></svg></button>
+        <button id="btn-fullscreen" class="qb" title="Tela cheia" aria-label="Tela cheia"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        <button id="btn-settings" class="qb gear" aria-haspopup="dialog" aria-controls="settings" aria-label="Ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm8.6 4.9-1.9-.3a7 7 0 0 1-.7 1.7l1.1 1.6-1.6 1.6-1.6-1.1a7 7 0 0 1-1.7.7l-.3 1.9h-2.2l-.3-1.9a7 7 0 0 1-1.7-.7l-1.6 1.1-1.6-1.6 1.1-1.6a7 7 0 0 1-.7-1.7l-1.9-.3v-2.2l1.9-.3a7 7 0 0 1 .7-1.7L5.4 6.4 7 4.8l1.6 1.1a7 7 0 0 1 1.7-.7l.3-1.9h2.2l.3 1.9a7 7 0 0 1 1.7.7L16.4 4.8 18 6.4l-1.1 1.6a7 7 0 0 1 .7 1.7l1.9.3Z"/></svg></button>
+      </nav>
     </div>
   </header>
 
   <p class="rotate-hint">A Sexta-feira foi feita para o iPad deitado. Gire para a horizontal.</p>
 
   <main class="widgets" id="page-widgets" aria-label="Painel em widgets">
-    <section class="panel w-tempo" aria-labelledby="wt-title">
+    <section class="panel w-tempo" id="w-tempo" aria-labelledby="wt-title">
+      <div class="w-sky" id="w-sky" aria-hidden="true"></div>
       <h2 id="wt-title"><span>TEMPO · DÓLAR</span> <em id="w-city"></em></h2>
       <div class="w-tempo-grid">
         <div class="w-weather">
-          <div class="w-now"><span id="w-icon" class="big-icon">❔</span>
+          <div class="w-now"><span id="w-icon" class="w-anim" aria-hidden="true"></span>
             <div><div class="temp"><span id="w-temp" class="num">--</span><sup>°C</sup></div>
               <div id="w-desc" class="muted">Carregando…</div></div></div>
           <div id="w-extra" class="meta-row"></div>
           <ul id="w-days" class="w-days"></ul>
         </div>
         <div class="w-fx">
-          <div class="w-fx-item"><span class="fx-name">DÓLAR</span>
+          <div class="w-fx-item small"><span class="fx-name">DÓLAR</span>
             <div class="w-fx-val">R$ <b id="w-usd" class="num">--</b></div><em id="w-usd-chg"></em></div>
-          <div class="w-fx-item"><span class="fx-name">USDT</span>
-            <div class="w-fx-val">R$ <b id="w-usdt" class="num">--</b></div><em id="w-usdt-chg"></em></div>
         </div>
       </div>
     </section>
@@ -81,6 +94,8 @@
       <div class="w-legend" id="w-legend"></div>
       <div class="w-wallet">
         <h3>CARTEIRA E TRADE <em id="w-wallet-total"></em></h3>
+        <div class="w-wallet-day"><span id="w-wallet-day"></span>
+          <button type="button" class="w-ai" id="w-wallet-ai" title="A Sexta-feira lê a carteira e comenta">✦ ANALISAR</button></div>
         <table><tbody id="w-wallet"></tbody></table>
       </div>
     </section>
@@ -224,19 +239,6 @@
     </div>
   </div>
 
-  <nav class="controls" aria-label="Controles">
-    <button id="btn-camera" class="toggle" aria-pressed="false"><span class="dot"></span>CÂMERA</button>
-    <button id="btn-mic" class="toggle mic" aria-pressed="false" title="Ouvindo. Toque para silenciar o microfone."><span class="dot"></span><span class="lbl">OUVINDO</span></button>
-    <button id="btn-talk" class="talk" aria-label="Segure para falar">FALAR</button>
-    <button id="btn-mute" class="toggle" aria-pressed="false" title="Ela responde só por escrito"><span class="dot"></span>SEM VOZ</button>
-    <div class="pager" role="tablist" aria-label="Telas">
-      <button role="tab" data-page="widgets" aria-selected="true">▦ PAINEL</button>
-      <button role="tab" data-page="sexta" aria-selected="false">◉ SEXTA</button>
-      <button role="tab" data-page="casa" aria-selected="false" id="btn-page">⌂ CASA</button>
-    </div>
-    <button id="btn-fullscreen" class="ghost">TELA CHEIA</button>
-    <button id="btn-settings" class="ghost" aria-haspopup="dialog" aria-controls="settings">⚙ AJUSTES</button>
-  </nav>
 
   <div id="settings" class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
     <div class="modal-card">
@@ -245,7 +247,8 @@
         <button id="settings-close" aria-label="Fechar ajustes">FECHAR</button>
       </div>
       <div class="tabs" role="tablist">
-        <button role="tab" aria-selected="true" data-tab="tab-casa">CASA</button>
+        <button role="tab" aria-selected="true" data-tab="tab-tela">TEMA</button>
+        <button role="tab" aria-selected="false" data-tab="tab-casa">CASA</button>
         <button role="tab" aria-selected="false" data-tab="tab-conexoes">CONEXÕES</button>
         <button role="tab" aria-selected="false" data-tab="tab-cameras">CÂMERAS</button>
         <button role="tab" aria-selected="false" data-tab="tab-carteira">CARTEIRA</button>
@@ -254,7 +257,11 @@
         <button role="tab" aria-selected="false" data-tab="tab-sobre">DADOS</button>
       </div>
       <div class="modal-body">
-        <section id="tab-casa" role="tabpanel">
+        <section id="tab-tela" role="tabpanel">
+          <h3 class="set-h">TEMA</h3>
+          <div class="themes" id="themes" role="radiogroup" aria-label="Tema do painel"></div>
+        </section>
+        <section id="tab-casa" role="tabpanel" hidden>
           <p class="muted" id="casa-hint">Carregando aparelhos…</p>
           <div class="devices" id="devices"></div>
         </section>
@@ -284,7 +291,20 @@
           </details>
         </section>
         <section id="tab-carteira" role="tabpanel" hidden>
-          <p>O que você tem em cripto. O painel calcula o valor e o lucro com os preços do dia. Fica salvo só no PC.</p>
+          <h3 class="sub">Endereços da carteira (só leitura)</h3>
+          <p>Cole o endereço <b>público</b> da carteira: um <b>0x…</b> lê Ethereum e Polygon (ETH, POL, USDT, USDC, UNI, LINK, WETH, WBTC) e um <b>bc1…</b> lê Bitcoin. O painel só consulta saldos. <b>Nunca</b> coloque frase de recuperação (seed) nem chave privada.</p>
+          <table class="wallet-edit"><thead><tr><th>Nome</th><th>Endereço</th><th></th></tr></thead>
+            <tbody id="addr-rows"></tbody></table>
+          <div class="field"><span></span><div><button class="btn" type="button" id="addr-add">+ ENDEREÇO</button>
+            <button class="btn primary" type="button" id="addr-save">SALVAR</button></div></div>
+          <div class="field"><span></span><span class="saved-note" id="addr-saved" role="status"></span></div>
+          <div id="avg-box" hidden>
+            <h3 class="sub">Preço médio das moedas dos endereços (opcional, para o lucro)</h3>
+            <div class="avg-grid" id="avg-rows"></div>
+            <div class="field"><span></span><div><button class="btn primary" type="button" id="avg-save">SALVAR</button></div></div>
+          </div>
+          <h3 class="sub">Cadastradas à mão (corretora, trade)</h3>
+          <p>O que não está nos endereços. O painel calcula o valor e o lucro com os preços do dia. Fica salvo só no PC.</p>
           <table class="wallet-edit"><thead><tr><th>Moeda</th><th>Quantidade</th><th>Preço médio (US$)</th><th>Tipo</th><th>Nota</th><th></th></tr></thead>
             <tbody id="wallet-rows"></tbody></table>
           <div class="field"><span></span><div><button class="btn" type="button" id="wallet-add">+ LINHA</button>

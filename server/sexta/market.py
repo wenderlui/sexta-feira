@@ -89,26 +89,44 @@ async def fetch_chart(client: httpx.AsyncClient, settings) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- carteira e trades
 def portfolio(entries: list[dict], crypto: dict | None, usdbrl: float | None) -> dict[str, Any]:
-    """Valor da carteira com os preços do painel. Cada item: symbol, qtd, preco_medio (US$), tipo."""
-    prices = {c["symbol"]: c.get("usd") for c in (crypto or {}).get("coins", [])}
+    """Valor da carteira com os preços do painel. Cada item: symbol, qtd, preco_medio (US$), tipo.
+
+    Também diz quanto cada moeda subiu ou caiu em 24 h e o efeito disso na carteira (var_24h_usd).
+    """
+    coins = {c["symbol"]: c for c in (crypto or {}).get("coins", [])}
+    prices = {s: c.get("usd") for s, c in coins.items()}
+    chg = {s: c.get("change_24h") for s, c in coins.items()}
     if crypto and crypto.get("usdt_brl") and usdbrl:
         prices.setdefault("USDT", crypto["usdt_brl"] / usdbrl)
     prices.setdefault("USDT", 1.0)
-    rows, total, cost = [], 0.0, 0.0
+    prices.setdefault("USDC", 1.0)
+    rows, total, cost, day = [], 0.0, 0.0, 0.0
     for e in entries:
         p = prices.get(e["symbol"])
         value = p * e["qtd"] if p is not None else None
         paid = e["preco_medio"] * e["qtd"] if e.get("preco_medio") else None
+        c24 = chg.get(e["symbol"])
+        d24 = value - value / (1 + c24 / 100) if value is not None and isinstance(c24, (int, float)) and c24 > -100 else None
         row = {**e, "preco": p, "valor_usd": round(value, 2) if value is not None else None,
                "lucro_usd": round(value - paid, 2) if value is not None and paid else None,
-               "lucro_pct": round((value / paid - 1) * 100, 2) if value is not None and paid else None}
+               "lucro_pct": round((value / paid - 1) * 100, 2) if value is not None and paid else None,
+               "var_24h_pct": round(c24, 2) if isinstance(c24, (int, float)) else None,
+               "var_24h_usd": round(d24, 2) if d24 is not None else None}
         rows.append(row)
         if value is not None:
             total += value
             cost += paid or value
+            day += d24 or 0
+    moved = [r for r in rows if r["var_24h_pct"] is not None and (r["valor_usd"] or 0) >= 1]
+    up = max(moved, key=lambda r: r["var_24h_pct"], default=None)
+    down = min(moved, key=lambda r: r["var_24h_pct"], default=None)
     return {"itens": rows, "total_usd": round(total, 2),
             "total_brl": round(total * usdbrl, 2) if usdbrl else None,
-            "lucro_usd": round(total - cost, 2) if rows else None}
+            "lucro_usd": round(total - cost, 2) if rows else None,
+            "var_24h_usd": round(day, 2) if rows else None,
+            "var_24h_pct": round(day / (total - day) * 100, 2) if rows and total - day > 0 else None,
+            "maior_alta": {"symbol": up["symbol"], "pct": up["var_24h_pct"]} if up and up["var_24h_pct"] > 0 else None,
+            "maior_queda": {"symbol": down["symbol"], "pct": down["var_24h_pct"]} if down and down["var_24h_pct"] < 0 else None}
 
 
 def clean_entry(raw: dict) -> dict:

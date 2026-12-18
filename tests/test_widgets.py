@@ -1,4 +1,5 @@
 """Painel em widgets: notícias da região, gráfico de 7 dias, carteira, gasto de combustível e câmeras."""
+import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -12,10 +13,13 @@ def test_news_two_regions_newest_first(client, upstream):
     d = client.get("/api/news").json()
     assert [r["nome"] for r in d["regioes"]] == ["Lowell, MA", "Bebedouro, SP"]
     lowell = d["regioes"][0]["itens"]
-    assert lowell[0]["titulo"] == "Notícia nova de Lowell" and lowell[0]["fonte"] == "Jornal B"
+    # Lowell vem em inglês: a manchete é traduzida e o original fica guardado
+    assert lowell[0]["titulo"] == "PT: Notícia nova de Lowell" and lowell[0]["fonte"] == "Jornal B"
+    assert lowell[0]["traduzido"] and lowell[0]["original"] == "Notícia nova de Lowell"
     assert all(i["link"].startswith("https://") for i in lowell)
     # a mesma manchete em dois jornais aparece uma vez só
-    assert [i["titulo"] for i in lowell] == ["Notícia nova de Lowell", "Notícia antiga de Lowell"]
+    assert [i["original"] for i in lowell] == ["Notícia nova de Lowell", "Notícia antiga de Lowell"]
+    assert not any(i.get("traduzido") for i in d["regioes"][1]["itens"])  # Bebedouro já é em português
     # a última região pedida (Bebedouro) foi em português
     assert upstream.last_request["news.google.com"].url.params["hl"] == "pt-BR"
 
@@ -90,3 +94,58 @@ def test_ai_knows_news(client, upstream):
     client.post("/api/chat", json={"messages": [{"role": "user", "content": "notícias de Bebedouro"}]})
     system = upstream.ollama_bodies[-1]["messages"][0]["content"]
     assert "Notícias de Bebedouro, SP: Notícia nova de Bebedouro (Jornal B)" in system
+
+
+# ---------------- Carteira pelo endereço (só leitura) ----------------
+ADDR = "0x" + "ab" * 20
+
+
+def test_wallet_address_validation(client):
+    r = client.put("/api/wallet/addresses", json={"enderecos": [{"endereco": "minha seed palavra palavra"}]})
+    assert r.status_code == 422
+    r = client.put("/api/wallet/addresses", json={"enderecos": [{"endereco": ADDR, "nome": "MetaMask"}]})
+    assert r.status_code == 200
+    assert r.json()["enderecos"][0]["curto"] == "0xabab…abab"
+
+
+def test_wallet_reads_chain_balances(client, upstream):
+    client.put("/api/wallet/addresses", json={"enderecos": [{"endereco": ADDR}, {"endereco": "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"}]})
+    client.put("/api/portfolio", json={"itens": [{"symbol": "ETH", "qtd": 0.5, "tipo": "trade"}], "precos": {"BTC": 50000}})
+    p = client.get("/api/portfolio").json()
+    by = {(i["symbol"], i["fonte"]): i for i in p["itens"]}
+    # Ethereum: 1 ETH nativo; Polygon: 100 POL nativo e 250 USDT
+    assert by[("ETH", "endereço")]["qtd"] == 1.0
+    assert by[("POL", "endereço")]["qtd"] == 100.0
+    assert by[("USDT", "endereço")]["qtd"] == 250.0 and by[("USDT", "endereço")]["redes"] == ["Polygon"]
+    # Bitcoin pelo mempool.space: 0,02 BTC, com o preço médio informado
+    btc = by[("BTC", "endereço")]
+    assert btc["qtd"] == 0.02 and btc["preco_medio"] == 50000 and btc["lucro_usd"] is not None
+    assert by[("ETH", "manual")]["tipo"] == "trade"
+    assert p["var_24h_usd"] is not None and p["maior_alta"]["symbol"]
+
+
+def test_wallet_goes_to_ai(client, upstream):
+    client.put("/api/wallet/addresses", json={"enderecos": [{"endereco": ADDR}]})
+    client.post("/api/chat", json={"messages": [{"role": "user", "content": "como está minha carteira?"}]})
+    prompt = json.dumps(upstream.ollama_bodies[-1], ensure_ascii=False)
+    assert "Carteira de cripto do usuário" in prompt and "POL 100.0" in prompt
+
+
+def test_car_commands(client, upstream):
+    from test_painel_novo import connect_bot
+    assert client.post("/api/car/travar").status_code == 400  # sem o bot ligado
+    connect_bot(client)
+    r = client.post("/api/car/ligar?c=40")
+    assert r.status_code == 200
+    assert ("cmd", "ligar", "32") in upstream.bot_calls  # temperatura limitada a 32 °C
+    assert client.post("/api/car/explodir").status_code == 404
+
+
+def test_hourly_snapshot_only_updates_panel(client, upstream):
+    from test_painel_novo import connect_bot
+    connect_bot(client)
+    done = client.portal.call(client.app.state.snap_widget_cams)
+    assert done == ["blink:42"]
+    assert ("POST", "/cameras/42/foto-nova") in upstream.bot_calls
+    # a foto nova já aparece no painel
+    assert client.get("/api/cameras/blink:42/image").content == b"\xff\xd8NOVA"
