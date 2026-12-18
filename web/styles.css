@@ -1169,7 +1169,7 @@ html[data-theme="escuro"] .btn.primary { color: #111; }
 .tk-top b { font-family: var(--head); font-size: 0.72rem; letter-spacing: 0.06em; }
 .tk-top em { margin-left: auto; font-style: normal; font-size: 0.8rem; font-weight: 600; }
 .tk-val { font-size: 1.15rem; font-weight: 700; margin-top: 2px; }
-.tk-sub { display: flex; gap: 8px; font-size: 0.74rem; color: var(--muted); }
+.tk-sub { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 0.74rem; color: var(--muted); }
 .tk-sub span:last-child { margin-left: auto; }
 .df { padding: 8px 10px; border-radius: 12px; border: 1px solid var(--glass-edge); background: rgba(255,255,255,0.04); }
 .df-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }

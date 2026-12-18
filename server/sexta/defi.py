@@ -22,14 +22,17 @@ BLOCKSCOUT = {"ethereum": "https://eth.blockscout.com", "polygon": "https://poly
 AAVE_POOL = {"ethereum": "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2", "polygon": "0x794a61358D6845594F94dc1DB02A252b5b4814aD"}
 UNI_NPM = "0xC36442b4a4522E871399CD717aBDD847Ab11FE88"      # mesmo endereço nas duas redes
 UNI_FACTORY = "0x1F98431c8aD98523631AE4a59f267346ea31F984"
-MAX_POSITIONS = 20
+MAX_POSITIONS = 200  # as mais novas; posição encerrada continua contando no endereço
+BATCH = 50            # chamadas por pedido ao RPC
 
 # token "embrulhado" ou estável -> moeda do painel
 ALIAS = {"WETH": "ETH", "WBTC": "BTC", "WPOL": "POL", "WMATIC": "POL", "MATIC": "POL", "USDC.E": "USDC", "USDT0": "USDT"}
 STABLE = {"USDC", "USDT", "DAI", "USDC.E", "USDT0"}
 
 SEL = {"account": "0xbf92857c", "positions": "0x99fbab88", "getPool": "0x1698ee82", "slot0": "0x3850c7bd",
-       "decimals": "0x313ce567", "symbol": "0x95d89b41", "balanceOf": "0x70a08231", "byIndex": "0x2f745c59"}
+       "decimals": "0x313ce567", "symbol": "0x95d89b41", "balanceOf": "0x70a08231", "byIndex": "0x2f745c59",
+       "provider": "0x0542975c", "reserves": "0xd1946dbc", "dataProvider": "0xe860accb", "oracle": "0xfca513a8",
+       "userReserve": "0x28dd2d01", "assetPrice": "0xb3596f07"}
 
 
 def norm(sym: str) -> str:
@@ -131,10 +134,11 @@ def _f(v: Any) -> float | None:
 
 async def _call(client, rede: str, calls: list[tuple[str, str]]) -> list[str | None]:
     """Várias chamadas eth_call de uma vez (to, data)."""
-    if not calls:
-        return []
-    return await onchain._rpc_batch(client, onchain.NETWORKS[rede]["rpc"],
-                                    [{"method": "eth_call", "params": [{"to": to, "data": data}, "latest"]} for to, data in calls])
+    out: list[str | None] = []
+    for i in range(0, len(calls), BATCH):
+        out += await onchain._rpc_batch(client, onchain.NETWORKS[rede]["rpc"], [
+            {"method": "eth_call", "params": [{"to": to, "data": data}, "latest"]} for to, data in calls[i:i + BATCH]])
+    return out
 
 
 async def aave_account(client, rede: str, address: str) -> dict | None:
@@ -146,6 +150,30 @@ async def aave_account(client, rede: str, address: str) -> dict | None:
     return {"colateral_usd": round(w[0] / 1e8, 2), "divida_usd": round(w[1] / 1e8, 2),
             "disponivel_usd": round(w[2] / 1e8, 2), "ltv_pct": w[4] / 100,
             "liquidacao_pct": w[3] / 100, "saude": None if w[1] == 0 or hf > 1e6 else round(hf, 3)}
+
+
+async def aave_assets(client, rede: str, address: str) -> tuple[list[dict], list[dict]]:
+    """(depósitos, dívidas) por moeda, lidos dos contratos da Aave, sem depender do Blockscout."""
+    prov, lst = await _call(client, rede, [(AAVE_POOL[rede], SEL["provider"]), (AAVE_POOL[rede], SEL["reserves"])])
+    assets = [_addr(w) for w in _words(lst)[2:]]
+    if not assets or not _words(prov):
+        return [], []
+    data, oracle = [_addr((_words(x) or [0])[0]) for x in await _call(
+        client, rede, [(_addr(_words(prov)[0]), SEL[k]) for k in ("dataProvider", "oracle")])]
+    user = [_words(x) for x in await _call(client, rede, [(data, SEL["userReserve"] + _word(t) + _word(address)) for t in assets])]
+    mine = [(t, w[0], w[1] + w[2]) for t, w in zip(assets, user) if len(w) >= 3 and (w[0] or w[1] or w[2])]
+    meta = await _call(client, rede, [c for t, _, _ in mine for c in (
+        (t, SEL["decimals"]), (t, SEL["symbol"]), (oracle, SEL["assetPrice"] + _word(t)))])
+    deps, debts = [], []
+    for i, (_, dep, debt) in enumerate(mine):
+        dec, sym, price = meta[3 * i:3 * i + 3]
+        if not _words(dec):  # sem as casas decimais a quantidade sairia errada
+            continue
+        unit, usd = 10 ** _words(dec)[0], (_words(price) or [0])[0] / 1e8 or None
+        for raw, out in ((dep, deps), (debt, debts)):
+            if raw and (usd is None or raw / unit * usd >= 0.01):  # ignora poeira
+                out.append({"base": norm(_string(sym)), "qtd": raw / unit, "preco_usd": usd})
+    return deps, debts
 
 
 def v3_amounts(liq: int, sqrt_price_x96: int, tick_lower: int, tick_upper: int) -> tuple[float, float, bool]:
@@ -161,11 +189,11 @@ def v3_amounts(liq: int, sqrt_price_x96: int, tick_lower: int, tick_upper: int) 
 
 async def uniswap_positions(client, rede: str, address: str) -> list[dict]:
     (bal,) = await _call(client, rede, [(UNI_NPM, SEL["balanceOf"] + _word(address))])
-    n = min(MAX_POSITIONS, (_words(bal) or [0])[0])
-    if not n:
+    total = (_words(bal) or [0])[0]
+    if not total:
         return []
     ids = [(_words(x) or [0])[0] for x in await _call(
-        client, rede, [(UNI_NPM, SEL["byIndex"] + _word(address) + _word(i)) for i in range(n)])]
+        client, rede, [(UNI_NPM, SEL["byIndex"] + _word(address) + _word(i)) for i in range(max(0, total - MAX_POSITIONS), total)])]
     raw = await _call(client, rede, [(UNI_NPM, SEL["positions"] + _word(i)) for i in ids])
     pos = []
     for tid, res in zip(ids, raw):
@@ -220,6 +248,11 @@ async def scan_evm(client: httpx.AsyncClient, address: str) -> dict[str, Any]:
         except onchain.ChainError as exc:
             conta = None
             erros.append(f"Aave {nome}: {exc}")
+        if conta and not deps and not divs:
+            try:
+                deps, divs = await aave_assets(client, rede, address)
+            except onchain.ChainError as exc:
+                erros.append(f"Aave {nome}: {exc}")
         if conta or deps or divs:
             aave.append({"rede": nome, **(conta or {}),
                          "depositos": [{"symbol": d["base"], "qtd": d["qtd"], "preco_usd": d["preco_usd"]} for d in deps],
