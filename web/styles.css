@@ -1198,3 +1198,18 @@ html[data-theme="escuro"] .tk, html[data-theme="escuro"] .df { background: #3232
 html[data-theme="claro"] .hf-bar { background: rgba(15, 40, 70, 0.1); }
 @media (max-width: 1000px) { .widgets { grid-template-areas: "t t" "c n" "k k" "v v"; } .w-wallet { max-height: none; } }
 @media (max-width: 700px) { .widgets { grid-template-areas: "t" "c" "n" "v" "k"; } .w-chart-row { grid-template-columns: 1fr; } }
+
+/* Quadro do carro: o valor cabe no cartão e os nomes dos botões não encostam na borda */
+.w-car-duo { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.w-car-duo b { font-size: 1.35rem; }
+.w-car-duo b small { font-family: var(--body); font-size: 0.6em; font-weight: 600; }
+.w-car-cmds { gap: 5px; }
+.w-car-cmds button { padding: 4px 0; }
+.w-car-cmds button span { display: block; font-size: 0.7rem; font-weight: 600; text-transform: lowercase; }
+.w-car-cmds button span::first-letter { text-transform: uppercase; }
+/* Celular em pé: os botões ficam numa faixa própria e quebram de linha em vez de passar da tela */
+@media (max-width: 700px) {
+  .topbar { grid-template-columns: minmax(0, 1fr); grid-template-areas: "brand" "chips" "clock"; }
+  .topbar .chips { min-width: 0; justify-content: center; }
+  .qbar { flex-wrap: wrap; justify-content: center; }
+}

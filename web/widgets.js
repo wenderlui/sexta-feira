@@ -82,12 +82,13 @@ async function loadCar() {
     $("w-car-meta").textContent = timeAgo(c.atualizado) || "";
     const semDados = !o.tem_base && !o.leituras;
     const n = (v, d = 1) => Number(v ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: d });
+    const usd2 = (v) => Number(v ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     box.innerHTML = `
       <div class="w-car-label">GASTO DE ONTEM${o.dia ? ` · ${esc(new Date(o.dia + "T12:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }))}` : ""}</div>
       ${semDados ? `<p class="muted">Ainda juntando dados: o primeiro dia completo aparece amanhã.</p>` : `
       <div class="w-car-duo">
         <div><b class="num">${n(o.galoes, 2)}</b><span>galões</span></div>
-        <div><b class="num">US$ ${formatMoney(o.custo_usd ?? 0)}</b><span>a US$ ${n(c.consumo?.preco_galao_usd, 2)}/gal</span></div>
+        <div><b class="num"><small>US$</small> ${usd2(o.custo_usd)}</b><span>a US$ ${usd2(c.consumo?.preco_galao_usd)}/gal</span></div>
       </div>
       <div class="w-car-row muted"><span>${n(o.litros)} L</span><span>${o.km ?? 0} km</span>
         ${o.mpg ? `<span>${n(o.mpg)} mpg</span>` : ""}</div>`}
@@ -112,7 +113,7 @@ async function loadNews() {
     const n = await api("/api/news");
     box.innerHTML = n.regioes.map((r) => `<div class="w-news-col"><h3>${esc(r.nome.toUpperCase())}</h3>
       <ol>${(r.itens || []).slice(0, 4).map((i) => `<li><a href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${esc(i.titulo)}</a>
-        <small>${esc(i.fonte)}${i.data ? ` · ${esc(timeAgo(i.data))}` : ""}${i.traduzido ? ' · <span class="tr" title="${esc(i.original)}">traduzido do inglês</span>' : ""}</small></li>`).join("") || '<li class="muted">Sem notícias agora.</li>'}</ol></div>`).join("");
+        <small>${esc(i.fonte)}${i.data ? ` · ${esc(timeAgo(i.data))}` : ""}${i.traduzido ? ` · <span class="tr" title="${esc(i.original)}">traduzido do inglês</span>` : ""}</small></li>`).join("") || '<li class="muted">Sem notícias agora.</li>'}</ol></div>`).join("");
     $("w-news-meta").textContent = n.fonte;
   } catch (e) { box.innerHTML = `<p class="muted">Sem notícias agora: ${esc(e.message)}</p>`; }
 }
