@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 import logging
 import re
 import time
@@ -612,15 +613,27 @@ def create_app(
                 picked.append(i)
         return picked[:2]
 
-    async def snap_widget_cams() -> list[str]:
-        """Tira foto nova das câmeras do painel. Só atualiza a tela: nada vai para o WhatsApp."""
+    def _recent(cam: dict, max_age: float) -> bool:
+        try:
+            t = datetime.fromisoformat(str(cam.get("foto_em")).replace("Z", "+00:00"))
+        except ValueError:
+            return False
+        return (datetime.now(timezone.utc) - t).total_seconds() < max_age
+
+    async def snap_widget_cams(force: bool = False) -> list[str]:
+        """Tira foto nova das câmeras do painel. Só atualiza a tela: nada vai para o WhatsApp.
+
+        Pula a câmera cuja foto tem menos de uma hora (ex.: o painel acabou de reiniciar)."""
         try:
             cams = [c for c in (await _cameras()).get("cameras", []) if not c.get("live")]
         except (HomeError, BotError, httpx.HTTPError) as exc:
             logging.getLogger("sexta").info("Câmeras indisponíveis agora: %s", exc)
             return []
         done = []
+        by_id = {c["id"]: c for c in cams}
         for cam_id in _widget_cams(cams):
+            if not force and _recent(by_id[cam_id], max(60, settings.camera_snap - 300)):
+                continue
             try:
                 await _snap(cam_id)
                 done.append(cam_id)

@@ -1,5 +1,7 @@
 """Painel em widgets: notícias da região, gráfico de 7 dias, carteira, gasto de combustível e câmeras."""
 import json
+
+import httpx
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -144,6 +146,7 @@ def test_car_commands(client, upstream):
 def test_hourly_snapshot_only_updates_panel(client, upstream):
     from test_painel_novo import connect_bot
     connect_bot(client)
+    # a foto guardada (2026-12-16) é velha: tira uma nova
     done = client.portal.call(client.app.state.snap_widget_cams)
     assert done == ["blink:42"]
     assert ("POST", "/cameras/42/foto-nova") in upstream.bot_calls
@@ -220,3 +223,20 @@ def test_translation_gives_up_on_local_ai_quickly(client, upstream):
     d = client.get("/api/news").json()
     assert all(not i.get("traduzido") for i in d["regioes"][0]["itens"])
     assert upstream.calls.get("127.0.0.1", 0) - before == 1
+
+
+def test_snapshot_skips_recent_photo(client, upstream, monkeypatch):
+    """Reiniciar o painel não tira foto se a última tem menos de uma hora."""
+    from datetime import datetime, timezone
+    from test_painel_novo import connect_bot
+    connect_bot(client)
+    real = upstream.bot
+    def bot(request):
+        r = real(request)
+        if request.url.path == "/cameras":
+            d = r.json(); d["cameras"][0]["foto_em"] = datetime.now(timezone.utc).isoformat()
+            return httpx.Response(200, json=d)
+        return r
+    monkeypatch.setattr(upstream, "bot", bot)
+    assert client.portal.call(client.app.state.snap_widget_cams) == []
+    assert ("POST", "/cameras/42/foto-nova") not in upstream.bot_calls
