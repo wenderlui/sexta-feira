@@ -24,3 +24,31 @@ test("reais sem centavos", () => {
   assert.match(brl(1234.56), /R\$\s?1\.235/);
   assert.equal(brl(NaN), "");
 });
+
+import { chartModel, nearestAt } from "../painel-format.js";
+
+test("gráfico: variação em % desde o começo, num eixo só", () => {
+  const series = [
+    { symbol: "BTC", points: [[0, 100], [1, 110], [2, 105]] },
+    { symbol: "ETH", points: [[0, 50], [1, 45], [2, 40]] },
+    { symbol: "POL", points: [] },
+  ];
+  const m = chartModel(series, 300, 100);
+  assert.equal(m.lines.length, 2);
+  assert.equal(Math.round(m.lines[0].end.v), 5);
+  assert.equal(Math.round(m.lines[1].end.v), -20);
+  assert.ok(m.lines[0].d.startsWith("M8.0 "));
+  assert.ok(m.zeroY > m.pad.t && m.zeroY < 100 - m.pad.b);
+  assert.equal(chartModel([], 300, 100), null);
+});
+
+test("gráfico: rótulos do fim não se encostam", () => {
+  const s = [{ symbol: "A", points: [[0, 1], [1, 1.001]] }, { symbol: "B", points: [[0, 1], [1, 1.0011]] }];
+  const [a, b] = chartModel(s, 300, 100).lines;
+  assert.ok(Math.abs(a.labelY - b.labelY) >= 13);
+});
+
+test("ponto mais próximo", () => {
+  assert.deepEqual(nearestAt([[0, 1], [10, 2], [20, 3]], 12), [10, 2]);
+  assert.equal(nearestAt([], 1), null);
+});

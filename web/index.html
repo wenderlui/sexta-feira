@@ -45,7 +45,66 @@
 
   <p class="rotate-hint">A Sexta-feira foi feita para o iPad deitado. Gire para a horizontal.</p>
 
-  <main class="hud">
+  <main class="widgets" id="page-widgets" aria-label="Painel em widgets">
+    <section class="panel w-tempo" aria-labelledby="wt-title">
+      <h2 id="wt-title"><span>TEMPO · DÓLAR</span> <em id="w-city"></em></h2>
+      <div class="w-tempo-grid">
+        <div class="w-weather">
+          <div class="w-now"><span id="w-icon" class="big-icon">❔</span>
+            <div><div class="temp"><span id="w-temp" class="num">--</span><sup>°C</sup></div>
+              <div id="w-desc" class="muted">Carregando…</div></div></div>
+          <div id="w-extra" class="meta-row"></div>
+          <ul id="w-days" class="w-days"></ul>
+        </div>
+        <div class="w-fx">
+          <div class="w-fx-item"><span class="fx-name">DÓLAR</span>
+            <div class="w-fx-val">R$ <b id="w-usd" class="num">--</b></div><em id="w-usd-chg"></em></div>
+          <div class="w-fx-item"><span class="fx-name">USDT</span>
+            <div class="w-fx-val">R$ <b id="w-usdt" class="num">--</b></div><em id="w-usdt-chg"></em></div>
+        </div>
+      </div>
+    </section>
+    <section class="panel w-carro" aria-labelledby="wc-title">
+      <h2 id="wc-title"><span>CARRO</span> <em id="w-car-meta"></em></h2>
+      <div id="w-car" class="w-car"><p class="muted">Carregando…</p></div>
+    </section>
+    <section class="panel w-news" aria-labelledby="wn-title">
+      <h2 id="wn-title"><span>NOTÍCIAS</span> <em id="w-news-meta"></em></h2>
+      <div id="w-news" class="w-news-cols"><p class="muted">Carregando…</p></div>
+    </section>
+    <section class="panel w-cripto" aria-labelledby="wk-title">
+      <h2 id="wk-title"><span>CRIPTO · 7 DIAS</span> <em id="w-chart-meta"></em></h2>
+      <div class="w-chart-wrap">
+        <svg id="w-chart" class="w-chart" role="img" aria-label="Variação de BTC, ETH, POL e USDT/BRL em 7 dias"></svg>
+        <div class="w-tip" id="w-tip" hidden></div>
+      </div>
+      <div class="w-legend" id="w-legend"></div>
+      <div class="w-wallet">
+        <h3>CARTEIRA E TRADE <em id="w-wallet-total"></em></h3>
+        <table><tbody id="w-wallet"></tbody></table>
+      </div>
+    </section>
+    <section class="panel w-cams" aria-labelledby="wcam-title">
+      <h2 id="wcam-title"><span>CÂMERAS</span> <em id="w-cams-meta"></em></h2>
+      <div class="w-cams-grid" id="w-cams"></div>
+    </section>
+  </main>
+
+  <div class="note-banner" id="note-banner" role="status" hidden>
+    <img id="note-photo" alt="Foto enviada pelo celular" hidden>
+    <div><b id="note-title">RECADO</b><span id="note-text"></span><a id="note-link" target="_blank" rel="noopener noreferrer" hidden></a></div>
+    <button id="note-ok" class="btn">VISTO</button>
+  </div>
+  <div class="alert-banner" id="alert-banner" role="alert" hidden>
+    <img id="alert-photo" alt="Foto da câmera no momento do alerta">
+    <div><b id="alert-title"></b><span id="alert-desc"></span></div>
+    <button id="alert-ok" class="btn">VISTO</button>
+  </div>
+  <div class="assist-pop" id="assist-pop" aria-live="polite" hidden>
+    <span class="assist-orb"></span><div><b id="assist-label">OUVINDO</b><span id="assist-text"></span></div>
+  </div>
+
+  <main class="hud" id="page-sexta" hidden>
     <!-- Coluna esquerda -->
     <section class="panel weather" aria-labelledby="weather-title">
       <h2 id="weather-title"><span>CLIMA</span> <em id="weather-city"></em></h2>
@@ -96,17 +155,7 @@
         <div class="core-label" id="core-label">EM ESPERA</div>
       </div>
 
-      <div class="alert-banner" id="alert-banner" role="alert" hidden>
-        <img id="alert-photo" alt="Foto da câmera no momento do alerta">
-        <div><b id="alert-title"></b><span id="alert-desc"></span></div>
-        <button id="alert-ok" class="btn">VISTO</button>
-      </div>
 
-      <div class="note-banner" id="note-banner" role="status" hidden>
-        <img id="note-photo" alt="Foto enviada pelo celular" hidden>
-        <div><b id="note-title">RECADO</b><span id="note-text"></span><a id="note-link" target="_blank" rel="noopener noreferrer" hidden></a></div>
-        <button id="note-ok" class="btn">VISTO</button>
-      </div>
 
       <div class="chat">
         <ol id="chat-log" class="chat-log" aria-live="polite"></ol>
@@ -180,7 +229,11 @@
     <button id="btn-mic" class="toggle mic" aria-pressed="false" title="Ouvindo. Toque para silenciar o microfone."><span class="dot"></span><span class="lbl">OUVINDO</span></button>
     <button id="btn-talk" class="talk" aria-label="Segure para falar">FALAR</button>
     <button id="btn-mute" class="toggle" aria-pressed="false" title="Ela responde só por escrito"><span class="dot"></span>SEM VOZ</button>
-    <button id="btn-page" class="ghost" aria-controls="page-casa" aria-pressed="false">▦ CASA</button>
+    <div class="pager" role="tablist" aria-label="Telas">
+      <button role="tab" data-page="widgets" aria-selected="true">▦ PAINEL</button>
+      <button role="tab" data-page="sexta" aria-selected="false">◉ SEXTA</button>
+      <button role="tab" data-page="casa" aria-selected="false" id="btn-page">⌂ CASA</button>
+    </div>
     <button id="btn-fullscreen" class="ghost">TELA CHEIA</button>
     <button id="btn-settings" class="ghost" aria-haspopup="dialog" aria-controls="settings">⚙ AJUSTES</button>
   </nav>
@@ -195,6 +248,7 @@
         <button role="tab" aria-selected="true" data-tab="tab-casa">CASA</button>
         <button role="tab" aria-selected="false" data-tab="tab-conexoes">CONEXÕES</button>
         <button role="tab" aria-selected="false" data-tab="tab-cameras">CÂMERAS</button>
+        <button role="tab" aria-selected="false" data-tab="tab-carteira">CARTEIRA</button>
         <button role="tab" aria-selected="false" data-tab="tab-recados">RECADOS</button>
         <button role="tab" aria-selected="false" data-tab="tab-voz">VOZ</button>
         <button role="tab" aria-selected="false" data-tab="tab-sobre">DADOS</button>
@@ -228,6 +282,18 @@
             <p>No Home Assistant, crie uma automação: quando o sensor de movimento da câmera ligar, chame o serviço <code>rest_command.sexta_camera</code>. No <code>configuration.yaml</code>:</p>
             <pre id="ha-yaml"></pre>
           </details>
+        </section>
+        <section id="tab-carteira" role="tabpanel" hidden>
+          <p>O que você tem em cripto. O painel calcula o valor e o lucro com os preços do dia. Fica salvo só no PC.</p>
+          <table class="wallet-edit"><thead><tr><th>Moeda</th><th>Quantidade</th><th>Preço médio (US$)</th><th>Tipo</th><th>Nota</th><th></th></tr></thead>
+            <tbody id="wallet-rows"></tbody></table>
+          <div class="field"><span></span><div><button class="btn" type="button" id="wallet-add">+ LINHA</button>
+            <button class="btn primary" type="button" id="wallet-save">SALVAR</button></div></div>
+          <div class="field"><span></span><span class="saved-note" id="wallet-saved" role="status"></span></div>
+          <h3 class="sub">Câmeras do painel</h3>
+          <div class="field"><label for="wcam-1">Esquerda</label><select id="wcam-1"></select></div>
+          <div class="field"><label for="wcam-2">Direita</label><select id="wcam-2"></select></div>
+          <div class="field"><span></span><div><button class="btn primary" type="button" id="wcam-save">SALVAR</button></div></div>
         </section>
         <section id="tab-recados" role="tabpanel" hidden>
           <p>Mande do celular e aparece na hora aqui. Pelo WhatsApp, para o bot: <b>!painel comprar leite</b>, uma foto com a legenda <b>!painel</b>, ou <i>"manda pro painel: dentista quinta 15h"</i>.</p>
@@ -265,5 +331,6 @@
   <script type="module" src="voice.js"></script>
   <script type="module" src="settings.js"></script>
   <script type="module" src="painel.js"></script>
+  <script type="module" src="widgets.js"></script>
 </body>
 </html>

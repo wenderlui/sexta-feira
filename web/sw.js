@@ -1,6 +1,6 @@
 // Service worker: guarda a "casca" do app para abrir rápido; dados da API sempre da rede.
-const CACHE = "sexta-v18";
-const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/format.js", "/voice.js", "/listen.js", "/settings.js", "/painel.js", "/painel-format.js", "/manifest.webmanifest"];
+const CACHE = "sexta-v19";
+const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/format.js", "/voice.js", "/listen.js", "/settings.js", "/painel.js", "/painel-format.js", "/widgets.js", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))));

@@ -1,0 +1,92 @@
+"""Painel em widgets: notícias da região, gráfico de 7 dias, carteira, gasto de combustível e câmeras."""
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from sexta.fuel import FuelLog, day_usage, summary
+from sexta.news import parse_regions
+
+TZ = ZoneInfo("America/New_York")
+
+
+def test_news_two_regions_newest_first(client, upstream):
+    d = client.get("/api/news").json()
+    assert [r["nome"] for r in d["regioes"]] == ["Lowell, MA", "Bebedouro, SP"]
+    lowell = d["regioes"][0]["itens"]
+    assert lowell[0]["titulo"] == "Notícia nova de Lowell" and lowell[0]["fonte"] == "Jornal B"
+    assert all(i["link"].startswith("https://") for i in lowell)
+    # a mesma manchete em dois jornais aparece uma vez só
+    assert [i["titulo"] for i in lowell] == ["Notícia nova de Lowell", "Notícia antiga de Lowell"]
+    # a última região pedida (Bebedouro) foi em português
+    assert upstream.last_request["news.google.com"].url.params["hl"] == "pt-BR"
+
+
+def test_news_regions_from_env():
+    r = parse_regions("Bebedouro|Bebedouro SP|pt;Boston|Boston MA|en")
+    assert r == [{"nome": "Bebedouro", "q": "Bebedouro SP", "lang": "pt"}, {"nome": "Boston", "q": "Boston MA", "lang": "en"}]
+    assert parse_regions("")[0]["nome"] == "Lowell, MA"
+
+
+def test_chart_7_days(client):
+    d = client.get("/api/chart").json()
+    syms = {s["symbol"]: s for s in d["series"]}
+    assert set(syms) == {"BTC", "ETH", "POL", "USDT"}
+    assert syms["USDT"]["vs"] == "brl"
+    assert len(syms["BTC"]["points"]) <= 84 and syms["BTC"]["change_7d"] > 0
+
+
+def test_portfolio_save_and_value(client):
+    r = client.put("/api/portfolio", json={"itens": [
+        {"symbol": "btc", "qtd": 0.1, "preco_medio": 90000},
+        {"symbol": "ETH", "qtd": 2, "tipo": "trade", "nota": "long"},
+        {"symbol": "USDT", "qtd": 1000}]})
+    assert r.status_code == 200 and r.json()["itens"][0]["symbol"] == "BTC"
+    p = client.get("/api/portfolio").json()
+    btc = p["itens"][0]
+    assert btc["valor_usd"] == 10100.05 and btc["lucro_usd"] == 1100.05
+    assert p["itens"][1]["tipo"] == "trade" and p["itens"][1]["valor_usd"] == 7000
+    assert p["total_usd"] > 18000 and p["total_brl"] > p["total_usd"]
+    assert client.put("/api/portfolio", json={"itens": [{"symbol": "BTC", "qtd": -1}]}).status_code == 422
+
+
+def test_fuel_yesterday_ignores_refuel():
+    rows = [
+        {"t": "2026-12-16T22:00:00-05:00", "fuel": 80, "km": 1000},   # base (antes de ontem acabar)
+        {"t": "2026-12-17T08:30:00-05:00", "fuel": 75, "km": 1040},
+        {"t": "2026-12-17T12:00:00-05:00", "fuel": 70, "km": 1080},
+        {"t": "2026-12-17T13:00:00-05:00", "fuel": 100, "km": 1082},  # abasteceu
+        {"t": "2026-12-17T19:00:00-05:00", "fuel": 95, "km": 1120},
+        {"t": "2026-12-18T09:00:00-05:00", "fuel": 90, "km": 1160},
+    ]
+    d = day_usage(rows, datetime(2026, 12, 17, 15, tzinfo=TZ), TZ, 71.2, 3.10)
+    assert d["pct"] == 15 and d["litros"] == 10.7 and d["km"] == 120
+    assert d["galoes"] == 2.82 and d["custo_usd"] == 8.75 and d["km_por_litro"] == 11.2
+    s = summary(rows, "America/New_York", 71.2, 3.10, now=datetime(2026, 12, 18, 10, tzinfo=TZ))
+    assert s["ontem"]["dia"] == "2026-12-17" and s["hoje"]["pct"] == 5
+
+
+def test_fuel_log_records_only_new_readings(tmp_path):
+    log = FuelLog(tmp_path / "c.jsonl")
+    car = {"atualizado": "2026-12-17T08:30:00Z", "combustivel": 50, "hodometro_km": 10}
+    assert log.record(car) and not log.record(car)
+    assert not log.record({"atualizado": None, "combustivel": 50})
+    assert len(FuelLog(tmp_path / "c.jsonl").rows) == 1
+
+
+def test_car_route_adds_fuel_summary(client, fuel_log):
+    client.put("/api/connections/bot", json={"values": {"url": "http://127.0.0.1:8787", "token": "ponte-secreta-123"}})
+    c = client.get("/api/car").json()
+    assert "ontem" in c["consumo"] and c["consumo"]["tanque_l"] == 71.2
+    assert len(fuel_log.rows) == 1
+
+
+def test_widget_cameras_saved(client):
+    assert client.get("/api/widgets").json()["cameras"] == []
+    assert client.put("/api/widgets", json={"cameras": ["blink:1", "blink:2"]}).json()["cameras"] == ["blink:1", "blink:2"]
+    assert client.get("/api/widgets").json()["cameras"] == ["blink:1", "blink:2"]
+    assert client.put("/api/widgets", json={"cameras": ["../x"]}).status_code == 422
+
+
+def test_ai_knows_news(client, upstream):
+    client.post("/api/chat", json={"messages": [{"role": "user", "content": "notícias de Bebedouro"}]})
+    system = upstream.ollama_bodies[-1]["messages"][0]["content"]
+    assert "Notícias de Bebedouro, SP: Notícia nova de Bebedouro (Jornal B)" in system

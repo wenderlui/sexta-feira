@@ -133,6 +133,10 @@ def build_context(s: Settings, panel: dict[str, Any]) -> str:
         if car.get("portas_abertas"):
             bits.append("porta aberta: " + ", ".join(car["portas_abertas"]))
         lines.append(f"Carro ({car.get('nome') or 'carro'}, último envio {car.get('atualizado')}): " + ", ".join(bits) + ".")
+        ontem = (car.get("consumo") or {}).get("ontem") or {}
+        if ontem.get("litros"):
+            lines.append(f"Combustível gasto ontem: {ontem['litros']} litros ({ontem['galoes']} galões), "
+                         f"cerca de US$ {ontem['custo_usd']}, {ontem['km']} km rodados.")
     tcg = panel.get("tcg")
     if tcg and tcg.get("configured"):
         for jogo, nome in (("pokemon", "Pokémon"), ("lorcana", "Lorcana")):
@@ -140,6 +144,12 @@ def build_context(s: Settings, panel: dict[str, Any]) -> str:
             if j.get("total_usd") is not None:
                 top = ", ".join(f"{c['nome']} US$ {c['usd']}" for c in (j.get("top") or [])[:3])
                 lines.append(f"Coleção {nome}: {j.get('copias')} cartas, vale US$ {j['total_usd']}" + (f"; mais valiosas: {top}" if top else "") + ".")
+    noticias = panel.get("news")
+    if noticias:
+        for r in noticias.get("regioes", []):
+            tit = "; ".join(f"{i['titulo']} ({i['fonte']})" for i in r.get("itens", [])[:3])
+            if tit:
+                lines.append(f"Notícias de {r['nome']}: {tit}.")
     recados = panel.get("recados")
     if recados:
         lines.append("Recados no painel: " + "; ".join((r.get("texto") or r.get("link") or "foto")[:80] for r in recados) + ".")

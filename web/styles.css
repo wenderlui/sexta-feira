@@ -636,3 +636,138 @@ body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   .controls { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .note-banner { position: static; transform: none; width: auto; margin: 0 0 10px; }
 }
+
+/* ======================================================================
+   Tela PAINEL em widgets (esboço do Wender, iPad deitado)
+   em cima: Tempo+Dólar · Carro · Notícias   |   embaixo: Cripto 7 dias + carteira · Câmeras
+   ====================================================================== */
+.widgets[hidden] { display: none !important; }
+.widgets { position: relative; z-index: 2; display: grid; gap: 14px;
+  grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: minmax(0, 0.9fr) minmax(0, 1.25fr);
+  grid-template-areas:
+    "t t t t c c c n n n n n"
+    "k k k k k v v v v v v v"; }
+.w-tempo { grid-area: t; } .w-carro { grid-area: c; } .w-news { grid-area: n; }
+.w-cripto { grid-area: k; } .w-cams { grid-area: v; }
+.widgets .panel { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+@media (orientation: landscape) and (min-width: 1000px) { .widgets { flex: 1; min-height: 0; } }
+
+/* Tempo + Dólar */
+.w-tempo-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; flex: 1; min-height: 0; }
+.w-now { display: flex; align-items: center; gap: 10px; }
+.w-now .big-icon { font-size: 2.6rem; }
+.w-now .temp { font-size: 2.4rem; }
+.w-weather .meta-row { font-size: 0.78rem; margin-top: 2px; }
+.w-days { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.w-days li { display: grid; justify-items: center; font-size: 0.78rem; padding: 4px 0; border-radius: 10px; background: rgba(255,255,255,0.04); }
+.w-days b { font-family: var(--head); font-size: 0.55rem; letter-spacing: 0.14em; color: var(--cyan); text-transform: uppercase; }
+.w-days small { color: var(--muted); }
+.w-fx { display: grid; gap: 6px; align-content: start; }
+.w-fx-item { padding: 6px 10px; border: 1px solid var(--glass-edge); border-radius: 12px; background: rgba(255,255,255,0.04); }
+.w-fx-val { font-size: 0.9rem; color: var(--muted); } .w-fx-val b { font-size: 1.55rem; color: var(--text); }
+.w-fx-item em { font-style: normal; font-size: 0.78rem; }
+.w-fx-conv { display: grid; gap: 2px; font-size: 0.75rem; color: var(--muted); }
+.w-fx-conv b { color: var(--text); font-weight: 600; }
+
+/* Carro */
+.w-car-label { font-family: var(--head); font-size: 0.55rem; letter-spacing: 0.2em; color: var(--muted); }
+.w-car-big { display: flex; align-items: baseline; gap: 6px; margin: 2px 0; }
+.w-car-big b { font-size: 2.6rem; line-height: 1; font-weight: 700; color: var(--cyan-soft); }
+.w-car-row { display: flex; justify-content: space-between; gap: 8px; font-size: 0.85rem; margin-top: 4px; }
+.w-car-row b { color: var(--up); }
+.w-car .car-alert { margin: 6px 0 0; }
+
+/* Notícias */
+.w-news-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; flex: 1; min-height: 0; overflow: auto; }
+.w-news-col h3 { font-family: var(--head); font-size: 0.56rem; letter-spacing: 0.2em; color: var(--cyan); margin: 0 0 6px; }
+.w-news-col ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 7px; }
+.w-news-col a { color: var(--text); text-decoration: none; font-size: 0.86rem; line-height: 1.25;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.w-news-col small { display: block; color: var(--muted); font-size: 0.7rem; margin-top: 1px; }
+
+/* Cripto 7 dias */
+.w-chart-wrap { position: relative; flex: 1 1 auto; min-height: 110px; }
+.w-chart { width: 100%; height: 100%; display: block; touch-action: none; }
+.w-chart .ln { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.w-chart .endpt { stroke: #0a1622; stroke-width: 2; }
+.w-chart .zero { stroke: rgba(255,255,255,0.18); stroke-dasharray: 3 4; }
+.w-chart .cross { stroke: rgba(255,255,255,0.45); stroke-width: 1; }
+.w-chart text { fill: var(--muted); font-size: 11px; font-family: var(--body); }
+.w-chart .endlbl { fill: var(--text); font-size: 11px; font-weight: 600; }
+.w-tip { position: absolute; top: 4px; z-index: 3; pointer-events: none; padding: 6px 8px; border-radius: 10px; font-size: 0.75rem;
+  background: rgba(4, 16, 30, 0.92); border: 1px solid var(--glass-edge); display: grid; gap: 2px; min-width: 170px; }
+.w-tip[hidden] { display: none; }
+.w-tip i, .w-legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+.w-tip em { font-style: normal; color: var(--muted); margin-left: 4px; }
+.w-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.78rem; margin: 4px 0 6px; }
+.w-legend b { font-weight: 600; margin-left: 4px; }
+.w-wallet h3 { font-family: var(--head); font-size: 0.56rem; letter-spacing: 0.2em; color: var(--cyan); margin: 0 0 4px; display: flex; gap: 8px; }
+.w-wallet h3 em { font-family: var(--body); font-style: normal; letter-spacing: 0; font-size: 0.8rem; color: var(--text); margin-left: auto; }
+.w-wallet table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.w-wallet td { padding: 2px 4px; border-top: 1px solid rgba(255,255,255,0.06); }
+.w-wallet td:nth-child(n+2) { text-align: right; }
+.tag { font-family: var(--head); font-size: 0.48rem; letter-spacing: 0.12em; padding: 1px 5px; border-radius: 6px; border: 1px solid var(--glass-edge); color: var(--muted); }
+.tag.trade { color: #ffd36a; border-color: rgba(255, 211, 106, 0.5); }
+
+/* Câmeras Sala e Quarto */
+.w-cams-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 1; min-height: 0; }
+.w-cam { aspect-ratio: auto; height: 100%; cursor: default; }
+.w-cam figcaption { font-family: var(--head); font-size: 0.7rem; letter-spacing: 0.18em; }
+#w-cams-meta.armed { color: var(--down); }
+
+/* Pager (PAINEL / SEXTA / CASA) na barra de baixo */
+.pager { display: flex; gap: 4px; padding: 3px; border-radius: 999px; border: 1px solid var(--glass-edge); background: rgba(255,255,255,0.03); }
+.controls .pager button { min-height: 42px; padding: 0 14px; }
+.pager button[aria-selected="true"] { border-color: var(--cyan) !important; color: var(--cyan-soft) !important; background: rgba(54,214,255,0.12) !important; }
+
+/* Recado e alerta por cima de qualquer tela */
+body > .note-banner { position: fixed; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 30; }
+body > .alert-banner { position: fixed; top: 12px; z-index: 31; }
+
+/* A Sexta-feira falando enquanto está na tela de widgets */
+.assist-pop { position: fixed; z-index: 29; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  width: min(620px, calc(100% - 32px)); display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center;
+  padding: 10px 14px; border-radius: 22px; border: 1px solid rgba(54, 214, 255, 0.55);
+  background: linear-gradient(180deg, rgba(255,255,255,0.10), transparent 40%), rgba(4, 16, 30, 0.82);
+  -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: 0 0 40px rgba(54, 214, 255, 0.3); }
+.assist-pop[hidden] { display: none; }
+.assist-orb { width: 44px; height: 44px; border-radius: 50%; background: radial-gradient(circle, #bff4ff, #36d6ff 40%, transparent 72%);
+  animation: orb 1.4s ease-in-out infinite; }
+@keyframes orb { 50% { transform: scale(1.15); opacity: 0.8; } }
+.assist-pop b { display: block; font-family: var(--head); font-size: 0.6rem; letter-spacing: 0.2em; color: var(--cyan); }
+.assist-pop span:not(.assist-orb) { font-size: 0.95rem; }
+
+/* Ajustes › CARTEIRA */
+.wallet-edit { width: 100%; border-collapse: collapse; margin: 8px 0 12px; }
+.wallet-edit th { font-family: var(--head); font-size: 0.52rem; letter-spacing: 0.14em; color: var(--muted); text-align: left; padding: 4px; }
+.wallet-edit td { padding: 3px; }
+.wallet-edit input, .wallet-edit select { width: 100%; min-height: 40px; }
+
+@media (max-width: 1000px) {
+  .widgets { grid-template-columns: 1fr 1fr; grid-template-rows: none;
+    grid-template-areas: "t t" "c n" "k k" "v v"; }
+  .w-cams-grid { min-height: 200px; }
+  .w-chart-wrap { min-height: 180px; }
+}
+@media (max-width: 700px) {
+  .widgets { grid-template-columns: minmax(0, 1fr); grid-template-areas: "t" "c" "n" "v" "k"; }
+  .w-news-cols, .w-tempo-grid { grid-template-columns: 1fr; }
+  .w-cams-grid { grid-template-columns: 1fr; }
+  .w-cam { aspect-ratio: 16 / 9; height: auto; }
+  .controls .pager { grid-column: 1 / -1; order: 2; }
+  .controls .pager button { flex: 1; }
+}
+.controls button { white-space: nowrap; }
+@media (orientation: landscape) and (min-width: 1000px) {
+  .controls { gap: 6px; }
+  .controls button { padding: 0 16px; letter-spacing: 0.14em; }
+  .controls .pager button { padding: 0 12px; }
+}
+/* No app instalado (PWA) a tela já é cheia: o botão sai e sobra espaço */
+@media (display-mode: standalone), (display-mode: fullscreen) { #btn-fullscreen { display: none; } }
+.w-car-fuel { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: center; margin-top: auto; padding-top: 8px; font-size: 0.8rem; color: var(--muted); }
+.w-car-fuel .track { height: 6px; border-radius: 99px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.w-car-fuel .track div { height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--cyan), var(--up)); }
+.w-car-fuel .track div.hot { background: var(--down); }
+.w-car { display: flex; flex-direction: column; flex: 1; min-height: 0; }

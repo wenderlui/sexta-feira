@@ -24,7 +24,8 @@ from .store import Store
 from .home import CATALOG, CATALOG_BY_ID, Home, HomeError
 from .cameras import Alerts, Watchman
 from .inbox import Inbox
-from . import market
+from . import market, news as news_mod
+from .fuel import FuelLog, summary as fuel_summary
 from .bot import BotError
 import base64
 import binascii
@@ -95,6 +96,14 @@ class InboxIn(BaseModel):
     fixar: bool = False
 
 
+class WalletIn(BaseModel):
+    itens: list[dict] = Field(default_factory=list, max_length=100)
+
+
+class WidgetsIn(BaseModel):
+    cameras: list[str] = Field(default_factory=list, max_length=4)
+
+
 class InboxPatch(BaseModel):
     visto: bool | None = None
     fixado: bool | None = None
@@ -145,6 +154,7 @@ def create_app(
     store: Store | None = None,
     alerts: Alerts | None = None,
     inbox: Inbox | None = None,
+    fuel_log: FuelLog | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     store = store or Store()
@@ -155,6 +165,7 @@ def create_app(
     ears = transcriber or Transcriber(settings)
     mouth = speaker or Speaker(settings)
     inbox = inbox or Inbox()
+    fuel_log = fuel_log or FuelLog()
 
     async def _reaper():
         log = logging.getLogger("sexta")
@@ -165,6 +176,17 @@ def create_app(
                     log.info("Whisper em espera (fora da placa de vídeo)")
             except Exception as exc:  # nunca derruba o servidor
                 log.warning("Falha ao liberar o Whisper: %s", exc)
+
+    async def _car_watch():
+        # Lê o carro a cada 15 min, mesmo com o iPad apagado, para o gasto de combustível do dia.
+        await asyncio.sleep(30)
+        while True:
+            try:
+                if state["home"].bot():
+                    await car()
+            except Exception as exc:  # bot fora do ar etc.: tenta de novo depois
+                logging.getLogger("sexta").info("Carro sem leitura agora: %s", exc)
+            await asyncio.sleep(900)
 
     async def _warm():
         log = logging.getLogger("sexta")
@@ -214,10 +236,12 @@ def create_app(
         # quando o iPad avisa que alguém começou a falar (/api/wake) e saem depois de
         # idle_minutes sem uso.
         state["reaper"] = asyncio.create_task(_reaper())
+        state["car_watch"] = asyncio.create_task(_car_watch())
         try:
             yield
         finally:
             state["reaper"].cancel()
+            state["car_watch"].cancel()
             if own:
                 await state["client"].aclose()
 
@@ -281,7 +305,7 @@ def create_app(
         """Dados do painel para dar contexto à IA (o que falhar fica de fora)."""
         out = {}
         for key, fn in (("weather", weather), ("crypto", crypto), ("usdtbrl", usdtbrl), ("usdbrl", usdbrl),
-                        ("car", car), ("tcg", tcg_collections)):
+                        ("car", car), ("tcg", tcg_collections), ("news", news_route)):
             try:
                 out[key] = await fn()
             except HTTPException:
@@ -594,9 +618,69 @@ def create_app(
             raise HTTPException(status_code=502, detail=f"Bot: {exc}")
         return {**value, "configured": value.get("configurado", True), "cached": cached}
 
+    def _fuel() -> dict:
+        return fuel_summary(fuel_log.rows, settings.timezone, settings.car_tank_l, settings.fuel_price_gal)
+
     @app.get("/api/car")
     async def car():
-        return await _from_bot("car", settings.car_ttl, "/carro")
+        data = await _from_bot("car", settings.car_ttl, "/carro")
+        if data.get("configured"):
+            fuel_log.record(data)
+            data = {**data, "consumo": _fuel()}
+        return data
+
+    @app.get("/api/car/fuel")
+    async def car_fuel():
+        return _fuel()
+
+    # ---------------- Notícias da região ----------------
+    regions = news_mod.parse_regions(settings.news_regions)
+
+    @app.get("/api/news")
+    async def news_route():
+        return await _serve("news", settings.news_ttl, lambda c, _s: news_mod.fetch_news(c, regions))
+
+    # ---------------- Gráfico de 7 dias e carteira ----------------
+    @app.get("/api/chart")
+    async def chart():
+        return await _serve("chart", settings.chart_ttl, market.fetch_chart)
+
+    def _wallet() -> list[dict]:
+        return list(store.prefs.get("carteira") or [])
+
+    @app.get("/api/portfolio")
+    async def portfolio_route():
+        crypto_data = usd = None
+        try:
+            crypto_data = await crypto()
+        except HTTPException:
+            pass
+        try:
+            usd = (await usdbrl()).get("price")
+        except HTTPException:
+            pass
+        return {**market.portfolio(_wallet(), crypto_data, usd), "configured": bool(_wallet())}
+
+    @app.put("/api/portfolio")
+    async def portfolio_save(body: WalletIn):
+        try:
+            items = [market.clean_entry(i) for i in body.itens]
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        store.set_prefs({"carteira": items})
+        return {"itens": items}
+
+    # ---------------- Widgets: quais câmeras aparecem ----------------
+    @app.get("/api/widgets")
+    async def widgets_get():
+        return {"cameras": list(store.prefs.get("widget_cameras") or [])}
+
+    @app.put("/api/widgets")
+    async def widgets_put(body: WidgetsIn):
+        if any(not CAM_ID.match(c) for c in body.cameras):
+            raise HTTPException(status_code=422, detail="Câmera inválida.")
+        store.set_prefs({"widget_cameras": body.cameras[:2]})
+        return {"cameras": body.cameras[:2]}
 
     @app.get("/api/tcg")
     async def tcg_collections():
@@ -736,6 +820,8 @@ def create_app(
                 "tcg": settings.tcg_ttl,
                 "cameras": settings.camera_refresh,
                 "car": settings.car_ttl,
+                "news": settings.news_ttl,
+                "chart": settings.chart_ttl,
             },
         }
 

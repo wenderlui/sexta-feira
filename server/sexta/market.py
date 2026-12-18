@@ -46,3 +46,86 @@ async def fetch_usdbrl(client: httpx.AsyncClient, _settings=None) -> dict[str, A
             "pair": "USD/BRL", "price": float(data["rates"]["BRL"]), "change_24h": None,
             "source": "Frankfurter (BCE)", "updated_at": _now_iso(), "date": data.get("date"),
         }
+
+
+# ---------------------------------------------------------------- gráfico de 7 dias
+COINGECKO_CHART = "https://api.coingecko.com/api/v3/coins/{id}/market_chart"
+# Moedas do gráfico: símbolo -> (id no CoinGecko, moeda). USDT contra o real, que é o que interessa.
+CHART_COINS = {"BTC": ("bitcoin", "usd"), "ETH": ("ethereum", "usd"),
+               "POL": ("polygon-ecosystem-token", "usd"), "USDT": ("tether", "brl")}
+
+
+def _thin(points: list, n: int = 84) -> list:
+    if len(points) <= n:
+        return points
+    step = len(points) / n
+    return [points[int(i * step)] for i in range(n - 1)] + [points[-1]]
+
+
+async def fetch_chart(client: httpx.AsyncClient, settings) -> dict[str, Any]:
+    headers = {"x-cg-demo-api-key": settings.coingecko_api_key} if settings.coingecko_api_key else {}
+    series, ok = [], False
+    for sym, (cid, vs) in CHART_COINS.items():
+        try:
+            r = await client.get(COINGECKO_CHART.format(id=cid), params={"vs_currency": vs, "days": 7},
+                                 headers=headers, timeout=15)
+            r.raise_for_status()
+            pts = [(int(t), float(p)) for t, p in r.json().get("prices", []) if p is not None]
+        except (httpx.HTTPError, ValueError, TypeError):
+            series.append({"symbol": sym, "vs": vs, "points": [], "erro": True})
+            continue
+        if len(pts) < 2:
+            series.append({"symbol": sym, "vs": vs, "points": []})
+            continue
+        ok = True
+        pts = _thin(pts)
+        first, last = pts[0][1], pts[-1][1]
+        series.append({"symbol": sym, "vs": vs, "points": pts, "last": last,
+                       "change_7d": round((last / first - 1) * 100, 2) if first else None})
+    if not ok:
+        raise httpx.HTTPError("gráfico indisponível")
+    return {"series": series, "days": 7, "source": "CoinGecko", "updated_at": _now_iso()}
+
+
+# ---------------------------------------------------------------- carteira e trades
+def portfolio(entries: list[dict], crypto: dict | None, usdbrl: float | None) -> dict[str, Any]:
+    """Valor da carteira com os preços do painel. Cada item: symbol, qtd, preco_medio (US$), tipo."""
+    prices = {c["symbol"]: c.get("usd") for c in (crypto or {}).get("coins", [])}
+    if crypto and crypto.get("usdt_brl") and usdbrl:
+        prices.setdefault("USDT", crypto["usdt_brl"] / usdbrl)
+    prices.setdefault("USDT", 1.0)
+    rows, total, cost = [], 0.0, 0.0
+    for e in entries:
+        p = prices.get(e["symbol"])
+        value = p * e["qtd"] if p is not None else None
+        paid = e["preco_medio"] * e["qtd"] if e.get("preco_medio") else None
+        row = {**e, "preco": p, "valor_usd": round(value, 2) if value is not None else None,
+               "lucro_usd": round(value - paid, 2) if value is not None and paid else None,
+               "lucro_pct": round((value / paid - 1) * 100, 2) if value is not None and paid else None}
+        rows.append(row)
+        if value is not None:
+            total += value
+            cost += paid or value
+    return {"itens": rows, "total_usd": round(total, 2),
+            "total_brl": round(total * usdbrl, 2) if usdbrl else None,
+            "lucro_usd": round(total - cost, 2) if rows else None}
+
+
+def clean_entry(raw: dict) -> dict:
+    sym = str(raw.get("symbol") or "").strip().upper()
+    if not sym or len(sym) > 10 or not sym.isalnum():
+        raise ValueError("símbolo inválido")
+    qtd = float(raw.get("qtd"))
+    if not 0 < qtd < 1e12:
+        raise ValueError("quantidade inválida")
+    pm = raw.get("preco_medio")
+    pm = float(pm) if pm not in (None, "") else None
+    if pm is not None and not 0 <= pm < 1e9:
+        raise ValueError("preço médio inválido")
+    tipo = raw.get("tipo") or "carteira"
+    if tipo not in ("carteira", "trade"):
+        raise ValueError("tipo: carteira ou trade")
+    out = {"symbol": sym, "qtd": qtd, "preco_medio": pm, "tipo": tipo}
+    if raw.get("nota"):
+        out["nota"] = str(raw["nota"])[:60]
+    return out

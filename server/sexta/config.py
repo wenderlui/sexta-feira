@@ -55,6 +55,11 @@ class Settings:
     usdtbrl_ttl: int = 1800
     tcg_ttl: int = 1800           # coleções de cartas (o bot recalcula a cada 10 min)
     car_ttl: int = 300            # carro: último estado que ele mandou (não acorda o carro)
+    car_tank_l: float = 71.2      # Hyundai Santa Fe 2022: 18,8 galões
+    fuel_price_gal: float = 3.10  # US$ por galão (gasolina comum em MA); ajuste no .env
+    news_ttl: int = 1800
+    news_regions: str | None = None
+    chart_ttl: int = 3600
     camera_refresh: int = 60      # o iPad recarrega a foto das câmeras a cada N s
     ollama_url: str = "http://127.0.0.1:11434"
     chat_model: str = "qwen3:8b"
@@ -82,6 +87,11 @@ class Settings:
             usdtbrl_ttl=int(env.get("SEXTA_USDTBRL_TTL", cls.usdtbrl_ttl)),
             tcg_ttl=int(env.get("SEXTA_TCG_TTL", cls.tcg_ttl)),
             car_ttl=int(env.get("SEXTA_CAR_TTL", cls.car_ttl)),
+            car_tank_l=float(env.get("SEXTA_CAR_TANK_L", cls.car_tank_l)),
+            fuel_price_gal=float(env.get("SEXTA_FUEL_PRICE", cls.fuel_price_gal)),
+            news_ttl=int(env.get("SEXTA_NEWS_TTL", cls.news_ttl)),
+            news_regions=env.get("SEXTA_NEWS") or None,
+            chart_ttl=int(env.get("SEXTA_CHART_TTL", cls.chart_ttl)),
             camera_refresh=int(env.get("SEXTA_CAMERA_REFRESH", cls.camera_refresh)),
             ollama_url=env.get("OLLAMA_URL", cls.ollama_url).rstrip("/"),
             chat_model=env.get("SEXTA_CHAT_MODEL", cls.chat_model),

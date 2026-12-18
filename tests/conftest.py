@@ -105,6 +105,21 @@ class FakeUpstream:
         if host == "economia.awesomeapi.com.br":
             return httpx.Response(200, json={"USDBRL": {"bid": "5.4321", "ask": "5.4400", "high": "5.5",
                                                         "low": "5.4", "pctChange": "-0.35"}})
+        if host == "news.google.com":
+            region = "Bebedouro" if "Bebedouro" in request.url.params["q"] else "Lowell"
+            rss = ("<rss><channel>"
+                   f"<item><title>Notícia antiga de {region} - Jornal A</title><link>https://a.com/1</link>"
+                   "<pubDate>Mon, 14 Dec 2026 10:00:00 GMT</pubDate><source>Jornal A</source></item>"
+                   f"<item><title>Notícia nova de {region} - Jornal B</title><link>https://b.com/2</link>"
+                   "<pubDate>Wed, 16 Dec 2026 10:00:00 GMT</pubDate><source>Jornal B</source></item>"
+                   f"<item><title>Notícia nova de {region} - Jornal C</title><link>https://c.com/3</link>"
+                   "<pubDate>Wed, 16 Dec 2026 09:00:00 GMT</pubDate><source>Jornal C</source></item>"
+                   "<item><title>sem link</title><link>javascript:x</link></item>"
+                   "</channel></rss>")
+            return httpx.Response(200, text=rss)
+        if host == "api.coingecko.com" and "/market_chart" in request.url.path:
+            base = {"bitcoin": 100000, "ethereum": 3500, "polygon-ecosystem-token": 0.25, "tether": 5.4}[request.url.path.split("/")[4]]
+            return httpx.Response(200, json={"prices": [[1765000000000 + i * 3600000, base * (1 + i / 1000)] for i in range(169)]})
         if host == "api.frankfurter.dev":
             return httpx.Response(200, json={"base": "USD", "date": "2026-12-16", "rates": {"BRL": 5.41}})
         if host == "api.open-meteo.com":
@@ -234,9 +249,16 @@ def inbox(tmp_path):
 
 
 @pytest.fixture
-def client(upstream, search, news, store, alerts, inbox):
+def fuel_log(tmp_path):
+    from sexta.fuel import FuelLog
+    return FuelLog(tmp_path / "carro.jsonl")
+
+
+@pytest.fixture
+def client(upstream, search, news, store, alerts, inbox, fuel_log):
     http = httpx.AsyncClient(transport=httpx.MockTransport(upstream.handler))
     app = create_app(settings=Settings(), client=http, search=search, news=news,
-                     transcriber=FakeEars(), speaker=FakeMouth(), store=store, alerts=alerts, inbox=inbox)
+                     transcriber=FakeEars(), speaker=FakeMouth(), store=store, alerts=alerts, inbox=inbox,
+                     fuel_log=fuel_log)
     with TestClient(app) as c:
         yield c
