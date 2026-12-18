@@ -10,6 +10,14 @@ Assistente pessoal de IA que roda no seu PC 24/7 e usa o iPad como visor.
   BTC, ETH, POL, UNI, DOT e LINK em US$ e R$ ([CoinGecko](https://www.coingecko.com/)),
   USDT/BRL com conversor (Binance, com reserva pelo CoinGecko porque a Binance bloqueia IPs dos EUA).
 - **Sistema do PC**: uso de CPU, RAM, GPU e VRAM da RTX em tempo real.
+- **Mercado**: dólar comercial (USD/BRL) junto do USDT/BRL.
+- **Página CASA** (botão ▦ CASA ou deslizar para o lado): câmeras Blink com a última foto, foto nova
+  com um toque, armar/desarmar; carro (travado, motor, combustível, autonomia, pneus, onde está);
+  valor das coleções de Pokémon e Lorcana; recados. Tudo isso vem do bot do WhatsApp
+  ([fichario-tcg/bot](https://github.com/wenderlui/fichario-tcg/tree/main/bot)), veja
+  [docs/casa-conectada.md](docs/casa-conectada.md).
+- **Recados do celular**: mande `!painel comprar leite` (ou uma foto com a legenda `!painel`) para o
+  bot no WhatsApp e aparece na hora no iPad, que também lê em voz alta.
 - **Conversa com a IA local** (Ollama, `qwen3:8b`), em português, sabendo o clima e as cotações do painel.
 - **Busca na internet** quando a pergunta precisa de informação atual (DuckDuckGo, sem chave), com as fontes.
 - **Visão**: com a câmera ligada, pergunte "o que você está vendo?" e ela analisa a imagem (`qwen2.5vl:7b`).
@@ -40,6 +48,14 @@ microfone em HTTPS, e o Tailscale resolve isso.
 | `GET /api/weather` | Clima atual e 3 dias | 1 h (2 h de madrugada) |
 | `GET /api/crypto` | Preços das moedas configuradas | 30 min (1 h de madrugada) |
 | `GET /api/usdtbrl` | Cotação USDT/BRL | 30 min (1 h de madrugada) |
+| `GET /api/usdbrl` | Dólar comercial USD/BRL (AwesomeAPI, reserva Frankfurter/BCE) | 30 min |
+| `GET /api/cameras` | Câmeras (Blink pelo bot do WhatsApp; outras pelo Home Assistant) | 2 min; foto a cada 1 min |
+| `GET /api/cameras/{id}/image` · `POST …/refresh` | Última foto · pedir foto nova (gasta bateria da Blink) | — |
+| `POST /api/cameras/arm/on` · `…/off` | Armar ou desarmar as Blink | — |
+| `GET /api/car` | Carro (Hyundai Bluelink, pelo bot): travas, motor, combustível, autonomia, pneus, local | 5 min |
+| `GET /api/tcg` | Coleções Pokémon e Lorcana do Fichário (valor, top cartas) | 30 min |
+| `POST /api/inbox` | Recado do celular (texto, link ou foto). Cabeçalho `X-Sexta-Token` | na hora |
+| `GET /api/inbox` · `GET /api/events` | Recados · eventos ao vivo (SSE) para o iPad | — |
 | `POST /api/chat` | Resposta da IA (`{messages, image?}`) | — |
 | `POST /api/transcribe` | Texto do áudio enviado (corpo = áudio) | — |
 | `GET /api/assistant/status` | Ollama online, modelos prontos, Whisper instalado | — |

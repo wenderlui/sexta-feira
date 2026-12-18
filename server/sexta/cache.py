@@ -14,12 +14,16 @@ class TTLCache:
         self._locks: dict[str, asyncio.Lock] = {}
 
     async def get_or_fetch(
-        self, key: str, ttl: float, fetch: Callable[[], Awaitable[Any]]
+        self, key: str, ttl: float, fetch: Callable[[], Awaitable[Any]],
+        merge: Callable[[Any, Any], tuple[Any, bool]] | None = None, retry_ttl: float = 120,
     ) -> tuple[Any, bool]:
         """Devolve (valor, veio_do_cache).
 
         Se a busca falhar e houver um valor de até 10 vezes o ttl, devolve esse
         valor antigo em vez de quebrar o painel. Senão, a exceção sobe.
+
+        `merge(antigo, novo)` -> (valor, completo): para buscas que podem vir pela metade. A parte
+        que faltou pode vir do valor antigo, e a busca se repete em `retry_ttl` em vez de `ttl`.
         """
         lock = self._locks.setdefault(key, asyncio.Lock())
         async with lock:
@@ -33,5 +37,8 @@ class TTLCache:
                 if cached and now - cached[0] < ttl * 10:
                     return cached[1], True
                 raise
-            self._data[key] = (now, value)
+            complete = True
+            if merge:
+                value, complete = merge(cached[1] if cached else None, value)
+            self._data[key] = (now if complete else now - max(0, ttl - retry_ttl), value)
             return value, False

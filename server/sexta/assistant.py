@@ -119,6 +119,90 @@ def build_context(s: Settings, panel: dict[str, Any]) -> str:
     u = panel.get("usdtbrl")
     if u:
         lines.append(f"USDT/BRL: R$ {u.get('price')} (fonte {u.get('source')}).")
+    d = panel.get("usdbrl")
+    if d:
+        lines.append(f"Dólar comercial USD/BRL: R$ {d.get('price')} (fonte {d.get('source')}).")
+    car = panel.get("car")
+    if car and car.get("configured"):
+        bits = [f"{'travado' if car.get('travado') else 'DESTRAVADO'}",
+                f"motor {'ligado' if car.get('motor') else 'desligado'}"]
+        if car.get("combustivel") is not None:
+            bits.append(f"combustível {car['combustivel']}%")
+        if car.get("autonomia_km") is not None:
+            bits.append(f"autonomia {car['autonomia_km']} km")
+        if car.get("portas_abertas"):
+            bits.append("porta aberta: " + ", ".join(car["portas_abertas"]))
+        lines.append(f"Carro ({car.get('nome') or 'carro'}, último envio {car.get('atualizado')}): " + ", ".join(bits) + ".")
+        ontem = (car.get("consumo") or {}).get("ontem") or {}
+        if ontem.get("litros"):
+            lines.append(f"Combustível gasto ontem: {ontem['litros']} litros ({ontem['galoes']} galões), "
+                         f"cerca de US$ {ontem['custo_usd']}, {ontem['km']} km rodados.")
+    tcg = panel.get("tcg")
+    if tcg and tcg.get("configured"):
+        for jogo, nome in (("pokemon", "Pokémon"), ("lorcana", "Lorcana")):
+            j = (tcg.get("jogos") or {}).get(jogo) or {}
+            if j.get("total_usd") is not None:
+                top = ", ".join(f"{c['nome']} US$ {c['usd']}" for c in (j.get("top") or [])[:3])
+                lines.append(f"Coleção {nome}: {j.get('copias')} cartas, vale US$ {j['total_usd']}" + (f"; mais valiosas: {top}" if top else "") + ".")
+    noticias = panel.get("news")
+    if noticias:
+        for r in noticias.get("regioes", []):
+            tit = "; ".join(f"{i['titulo']} ({i['fonte']})" for i in r.get("itens", [])[:3])
+            if tit:
+                lines.append(f"Notícias de {r['nome']}: {tit}.")
+    cart = panel.get("carteira")
+    if cart and (cart.get("itens") or cart.get("aave") or cart.get("pools") or cart.get("trades")):
+        brl_txt = f" (R$ {cart['total_brl']})" if cart.get("total_brl") else ""
+        line = f"Carteira de cripto do usuário: total US$ {cart['total_usd']}{brl_txt}"
+        if cart.get("var_24h_usd") is not None:
+            line += f", variação em 24h US$ {cart['var_24h_usd']} ({cart.get('var_24h_pct')}%)"
+        if cart.get("lucro_usd"):
+            line += f", lucro sobre o preço médio US$ {cart['lucro_usd']}"
+        parts = []
+        for i in cart.get("itens") or []:
+            if i.get("valor_usd") is None or i.get("oculto"):
+                continue
+            p = f"{i['symbol']} {i['qtd']} = US$ {i['valor_usd']}"
+            if i.get("var_24h_pct") is not None:
+                p += f" ({i['var_24h_pct']}% em 24h)"
+            if i.get("lucro_pct") is not None:
+                p += f", lucro {i['lucro_pct']}%"
+            if i.get("tipo") == "trade":
+                p += ", trade"
+            parts.append(p)
+        lines.append(line + ". Moedas: " + "; ".join(parts) + ".")
+        for a in cart.get("aave") or []:
+            if a.get("oculto"):
+                continue
+            dep = ", ".join(f"{d['symbol']} {round(d['qtd'], 6)}" for d in a.get("depositos", []))
+            div = ", ".join(f"{d['symbol']} {round(d['qtd'], 6)}" for d in a.get("dividas", []))
+            lines.append(f"Aave na {a['rede']}: colateral US$ {a.get('colateral_usd')}, dívida US$ {a.get('divida_usd')}, "
+                         f"fator de saúde {a.get('saude') or 'sem dívida'} (abaixo de 1 é liquidado)"
+                         + (f"; depósitos {dep}" if dep else "") + (f"; dívidas {div}" if div else "") + ".")
+        for p in cart.get("pools") or []:
+            if p.get("oculto"):
+                continue
+            lines.append(f"Pool Uniswap v3 na {p['rede']}: {p['sym0']}/{p['sym1']} taxa {p['taxa_pct']}%, "
+                         f"{'dentro' if p['dentro'] else 'FORA'} da faixa, vale US$ {p.get('usd')}, taxas a receber US$ {p.get('taxas_usd')}.")
+        for t in cart.get("trades") or []:
+            if t.get("oculto"):
+                continue
+            pos = "; ".join(f"{x['lado']} {x['tamanho']} {x['coin']} a US$ {x['entrada']}, {x.get('alavancagem')}x, "
+                            f"lucro aberto US$ {x.get('pnl_usd')}, liquidação em US$ {x.get('liquidacao')}" for x in t.get("posicoes", []))
+            lines.append(f"Conta de trade na {t['plataforma']}: vale US$ {t.get('usd')} (já com o lucro aberto)"
+                         + (f"; posições: {pos}" if pos else "; sem posição aberta") + ".")
+        if cart.get("patrimonio_usd") is not None:
+            lines.append(f"Patrimônio total em cripto (tokens + Aave líquido + pools + conta de trade): US$ {cart['patrimonio_usd']}.")
+        lines.append("Ao analisar a carteira: use só esses números, diga o que subiu e o que caiu, aponte concentração "
+                     "e risco, dê dicas práticas e curtas, sem prometer lucro, e lembre que não é recomendação profissional.")
+    chart = panel.get("chart")
+    if chart and chart.get("series"):
+        sem = ", ".join(f"{x['symbol']} {x['change_7d']}%" for x in chart["series"] if x.get("change_7d") is not None)
+        if sem:
+            lines.append(f"Variação em 7 dias: {sem}.")
+    recados = panel.get("recados")
+    if recados:
+        lines.append("Recados no painel: " + "; ".join((r.get("texto") or r.get("link") or "foto")[:80] for r in recados) + ".")
     return "Dados do painel (já atualizados, use sem buscar):\n" + "\n".join(lines)
 
 
@@ -288,7 +372,7 @@ class Assistant:
             r = await self.client.get(f"{self.s.ollama_url}/api/ps", timeout=3)
             r.raise_for_status()
             return [m["name"] for m in r.json().get("models", [])]
-        except (httpx.HTTPError, KeyError, ValueError):
+        except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
             return []
 
     async def status(self) -> dict[str, Any]:
@@ -299,6 +383,6 @@ class Assistant:
             return {"online": True, "models": models,
                     "chat_model_ready": any(m.startswith(self.s.chat_model) for m in models),
                     "vision_model_ready": any(m.startswith(self.s.vision_model) for m in models)}
-        except (httpx.HTTPError, KeyError, ValueError):
+        except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
             return {"online": False, "models": [], "chat_model_ready": False,
                     "vision_model_ready": False}

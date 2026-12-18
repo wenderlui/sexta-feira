@@ -1,0 +1,133 @@
+"""Notícias das regiões do Wender, pelo RSS do Google Notícias (grátis, sem chave).
+
+Padrão: Lowell, MA (em inglês, onde ele mora) e Bebedouro, SP (em português).
+SEXTA_NEWS=Nome|consulta|idioma;... troca a lista (idioma: pt ou en).
+"""
+
+from __future__ import annotations
+
+import re
+import xml.etree.ElementTree as ET
+from email.utils import parsedate_to_datetime
+from typing import Any
+
+import httpx
+
+GOOGLE_NEWS = "https://news.google.com/rss/search"
+DEFAULT_REGIONS = [
+    {"nome": "Lowell, MA", "q": '"Lowell" Massachusetts', "lang": "en"},
+    {"nome": "Bebedouro, SP", "q": "Bebedouro SP", "lang": "pt"},
+]
+LOCALES = {
+    "pt": {"hl": "pt-BR", "gl": "BR", "ceid": "BR:pt-419"},
+    "en": {"hl": "en-US", "gl": "US", "ceid": "US:en"},
+}
+
+
+def parse_regions(raw: str | None) -> list[dict]:
+    if not raw:
+        return [dict(r) for r in DEFAULT_REGIONS]
+    out = []
+    for part in raw.split(";"):
+        bits = [b.strip() for b in part.split("|")]
+        if len(bits) >= 2 and bits[0] and bits[1]:
+            out.append({"nome": bits[0], "q": bits[1], "lang": bits[2] if len(bits) > 2 and bits[2] in LOCALES else "pt"})
+    return out or [dict(r) for r in DEFAULT_REGIONS]
+
+
+def parse_rss(xml_text: str, limit: int = 6) -> list[dict[str, Any]]:
+    root = ET.fromstring(xml_text)
+    items = []
+    for it in root.iter("item"):
+        title = (it.findtext("title") or "").strip()
+        source = (it.findtext("source") or "").strip()
+        # O Google põe " - Veículo" no fim do título
+        if source and title.endswith(f" - {source}"):
+            title = title[: -len(source) - 3].strip()
+        date = None
+        try:
+            date = parsedate_to_datetime(it.findtext("pubDate") or "").isoformat()
+        except (TypeError, ValueError):
+            pass
+        link = (it.findtext("link") or "").strip()
+        if title and link.startswith(("http://", "https://")):
+            items.append({"titulo": re.sub(r"\s+", " ", title), "fonte": source, "link": link, "data": date})
+    items.sort(key=lambda x: x["data"] or "", reverse=True)
+    seen, out = set(), []
+    for i in items:
+        key = i["titulo"].lower()[:60]
+        if key not in seen:
+            seen.add(key)
+            out.append(i)
+    return out[:limit]
+
+
+GOOGLE_TRANSLATE = "https://translate.googleapis.com/translate_a/single"
+_translated: dict[str, str] = {}  # memória: a mesma manchete não é traduzida duas vezes
+
+
+async def _google(client: httpx.AsyncClient, text: str) -> str:
+    r = await client.get(GOOGLE_TRANSLATE, params={"client": "gtx", "sl": "en", "tl": "pt", "dt": "t", "q": text}, timeout=10)
+    r.raise_for_status()
+    return "".join(part[0] for part in r.json()[0] if part and part[0]).strip()
+
+
+async def _ollama(client: httpx.AsyncClient, url: str, model: str, text: str) -> str:
+    r = await client.post(f"{url}/api/generate", timeout=25, json={
+        "model": model, "stream": False, "think": False, "options": {"temperature": 0},
+        "prompt": "Traduza esta manchete para português do Brasil. Responda só com a tradução.\n\n" + text})
+    r.raise_for_status()
+    return (r.json().get("response") or "").strip().strip('"')
+
+
+async def translate_titles(client: httpx.AsyncClient, itens: list[dict], ollama: tuple[str, str] | None = None) -> None:
+    """Traduz as manchetes em inglês (Google grátis; se falhar, a IA local). Sem tradução, fica o original.
+
+    Se a IA local também falhar uma vez, as outras manchetes não tentam de novo (não trava o painel)."""
+    ia_ok = ollama is not None
+    for it in itens:
+        orig = it["titulo"]
+        pt = _translated.get(orig)
+        if pt is None:
+            for engine in (_google, _ollama) if ia_ok else (_google,):
+                try:
+                    pt = await (engine(client, orig) if engine is _google else engine(client, *ollama, orig))
+                except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+                    pt = None
+                    if engine is _ollama:
+                        ia_ok = False
+                if pt:
+                    break
+            if pt:
+                if len(_translated) > 500:
+                    _translated.clear()
+                _translated[orig] = pt
+        if pt:
+            it.update(titulo=pt, original=orig, traduzido=True)
+
+
+def merge_news(old: dict | None, new: dict) -> tuple[dict, bool]:
+    """Região que falhou agora continua com as manchetes de antes (elas mostram a própria data)."""
+    before = {r["nome"]: r for r in (old or {}).get("regioes", []) if r.get("itens")}
+    regs = [{**r, "itens": before[r["nome"]]["itens"]} if r.get("erro") and r["nome"] in before else r
+            for r in new["regioes"]]
+    return {**new, "regioes": regs}, not any(r.get("erro") for r in new["regioes"])
+
+
+async def fetch_news(client: httpx.AsyncClient, regions: list[dict], ollama: tuple[str, str] | None = None) -> dict[str, Any]:
+    out, ok = [], False
+    for r in regions:
+        params = {"q": f"{r['q']} when:7d", **LOCALES[r["lang"]]}
+        try:
+            resp = await client.get(GOOGLE_NEWS, params=params, timeout=12)
+            resp.raise_for_status()
+            itens = parse_rss(resp.text)
+            if r["lang"] != "pt":
+                await translate_titles(client, itens, ollama)
+            out.append({"nome": r["nome"], "itens": itens})
+            ok = True
+        except (httpx.HTTPError, ET.ParseError) as exc:
+            out.append({"nome": r["nome"], "itens": [], "erro": exc.__class__.__name__})
+    if not ok:
+        raise httpx.HTTPError("nenhuma região respondeu")
+    return {"regioes": out, "fonte": "Google Notícias"}

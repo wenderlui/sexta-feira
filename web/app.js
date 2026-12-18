@@ -26,6 +26,15 @@ const sexta = (window.sexta = {
 function startBackground() {
   const canvas = $("bg");
   const ctx = canvas.getContext("2d");
+  // Cor do fundo segue o tema (variáveis --accent-rgb e --accent-soft-rgb do CSS)
+  const accent = { rgb: "54, 214, 255", soft: "158, 234, 255" };
+  function readAccent() {
+    const cs = getComputedStyle(document.documentElement);
+    accent.rgb = cs.getPropertyValue("--accent-rgb").trim() || accent.rgb;
+    accent.soft = cs.getPropertyValue("--accent-soft-rgb").trim() || accent.soft;
+  }
+  readAccent();
+  window.addEventListener("sexta:theme", () => { readAccent(); if (reduceMotion) { ctx.clearRect(0, 0, w, h); drawGrid(); } });
   let w = 0, h = 0, dpr = 1, nodes = [], t = 0, frame = 0;
 
   function resize() {
@@ -44,7 +53,7 @@ function startBackground() {
   function drawGrid() {
     // Grade em perspectiva "rolando" no chão da cena.
     const horizon = h * 0.62;
-    ctx.strokeStyle = "rgba(54, 214, 255, 0.07)";
+    ctx.strokeStyle = `rgba(${accent.rgb}, 0.07)`;
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let i = -12; i <= 12; i++) {
@@ -85,11 +94,11 @@ function startBackground() {
         const d2 = dx * dx + dy * dy;
         if (d2 < linkDist * linkDist) {
           const alpha = (1 - Math.sqrt(d2) / linkDist) * 0.18;
-          ctx.strokeStyle = `rgba(54, 214, 255, ${alpha})`;
+          ctx.strokeStyle = `rgba(${accent.rgb}, ${alpha})`;
           ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
         }
       }
-      ctx.fillStyle = "rgba(158, 234, 255, 0.7)";
+      ctx.fillStyle = `rgba(${accent.soft}, 0.7)`;
       ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2); ctx.fill();
     }
     frame = requestAnimationFrame(step);
