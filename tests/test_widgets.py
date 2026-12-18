@@ -157,14 +157,15 @@ def test_hourly_snapshot_only_updates_panel(client, upstream):
 # ---------------- Contingência: nada pode derrubar o painel ----------------
 def test_wallet_survives_rpc_down(client, upstream):
     """RPC público e mempool fora do ar: mostra o cadastrado à mão e avisa do endereço."""
-    upstream.fail.update({"ethereum-rpc.publicnode.com", "eth.llamarpc.com", "1rpc.io", "mempool.space", "blockstream.info"})
+    upstream.fail.update({"ethereum-rpc.publicnode.com", "eth.llamarpc.com", "1rpc.io", "mempool.space", "blockstream.info",
+                          "polygon-bor-rpc.publicnode.com", "polygon-rpc.com", "eth.blockscout.com", "polygon.blockscout.com"})
     client.put("/api/wallet/addresses", json={"enderecos": [{"endereco": ADDR, "nome": "MetaMask"}, {"endereco": "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"}]})
     client.put("/api/portfolio", json={"itens": [{"symbol": "BTC", "qtd": 0.1, "tipo": "trade"}]})
     r = client.get("/api/portfolio")
     assert r.status_code == 200
     p = r.json()
-    assert [i["fonte"] for i in p["itens"]] == ["manual"]
-    assert len(p["erros"]) == 2 and "MetaMask" in p["erros"][0]
+    assert any(i["fonte"] == "manual" for i in p["itens"])
+    assert any("MetaMask" in e for e in p["erros"]) and any("Bitcoin" in e for e in p["erros"])
 
 
 def test_wallet_survives_crypto_prices_down(client, upstream):
@@ -240,3 +241,74 @@ def test_snapshot_skips_recent_photo(client, upstream, monkeypatch):
     monkeypatch.setattr(upstream, "bot", bot)
     assert client.portal.call(client.app.state.snap_widget_cams) == []
     assert ("POST", "/cameras/42/foto-nova") not in upstream.bot_calls
+
+
+def test_wallet_reads_aave_and_pools(client, upstream):
+    """Tudo do endereço: tokens (Blockscout), Aave (depósito, dívida, saúde) e posição Uniswap v3."""
+    client.put("/api/wallet/addresses", json={"enderecos": [{"endereco": ADDR}]})
+    p = client.get("/api/portfolio").json()
+    syms = {i["symbol"] for i in p["itens"]}
+    assert {"ETH", "POL", "USDT"} <= syms
+    assert "aPolWETH" not in syms and "variableDebtPolUSDC" not in syms  # vão para a seção Aave
+    spam = next(i for i in p["itens"] if i["symbol"] == "FREE-AIRDROP")
+    assert spam["oculto"]  # sem preço: escondido por padrão
+    (aave,) = p["aave"]
+    assert aave["rede"] == "Polygon" and aave["saude"] == 1.85 and aave["divida_usd"] == 400
+    assert aave["depositos"][0]["symbol"] == "ETH" and aave["dividas"][0]["symbol"] == "USDC"
+    assert aave["dividas"][0]["usd"] == 400.0
+    (pool,) = p["pools"]
+    assert (pool["sym0"], pool["sym1"], pool["dentro"], pool["taxa_pct"]) == ("USDC", "WETH", True, 0.05)
+    assert pool["usd"] > 0 and pool["taxas_usd"] == 2.0
+    assert p["patrimonio_usd"] > 600  # tokens + (1000 - 400 do Aave) + pool
+
+
+def test_wallet_view_hides_items(client, upstream):
+    client.put("/api/wallet/addresses", json={"enderecos": [{"endereco": ADDR}]})
+    p = client.get("/api/portfolio").json()
+    usdt = next(i for i in p["itens"] if i["symbol"] == "USDT")
+    pool = p["pools"][0]
+    r = client.put("/api/wallet/view", json={"ocultos": [usdt["chave"], pool["chave"]], "min_usd": 0})
+    assert r.json()["min_usd"] == 0
+    p2 = client.get("/api/portfolio").json()
+    assert next(i for i in p2["itens"] if i["symbol"] == "USDT")["oculto"]
+    assert p2["pools"][0]["oculto"]
+    assert p2["patrimonio_usd"] < p["patrimonio_usd"]
+    assert client.put("/api/wallet/view", json={"min_usd": -5}).status_code == 422
+
+
+def test_wallet_blockscout_down_uses_rpc(client, upstream):
+    upstream.fail.update({"eth.blockscout.com", "polygon.blockscout.com"})
+    client.put("/api/wallet/addresses", json={"enderecos": [{"endereco": ADDR}]})
+    p = client.get("/api/portfolio").json()
+    syms = {i["symbol"] for i in p["itens"]}
+    assert {"ETH", "POL", "USDT"} <= syms
+    assert p["aave"][0]["saude"] == 1.85 and p["pools"]  # Aave e pools vêm direto da rede
+    assert any("lista completa indisponível" in e for e in p["erros"])
+
+
+def test_news_region_failure_retries_sooner(client, upstream):
+    """Se uma região falhar, a busca seguinte (depois de 5 min, não 30) já tenta de novo."""
+    from sexta import news
+    news._translated.clear()
+    upstream.fail.add("translate.googleapis.com")
+    orig = news.fetch_news
+    calls = {"n": 0}
+    async def flaky(client_, regions, ollama=None):
+        calls["n"] += 1
+        d = await orig(client_, regions, ollama)
+        if calls["n"] == 1:
+            d["regioes"][0] = {"nome": d["regioes"][0]["nome"], "itens": [], "erro": "HTTPStatusError"}
+        return d
+    news.fetch_news = flaky
+    try:
+        assert client.get("/api/news").json()["regioes"][0]["itens"] == []
+        cache = client.app.state.cache
+        now = [cache._clock()]
+        cache._clock = lambda: now[0]
+        now[0] += 60
+        assert client.get("/api/news").json()["cached"] is True  # 1 min depois: ainda do cache
+        now[0] += 300
+        d = client.get("/api/news").json()  # 6 min depois: busca de novo (não espera 30 min)
+        assert d["cached"] is False and d["regioes"][0]["itens"] and calls["n"] == 2
+    finally:
+        news.fetch_news = orig

@@ -101,19 +101,23 @@ def _hex_amount(value: Any, decimals: int) -> float:
     return int(value, 16) / 10 ** decimals
 
 
-async def evm_balances(client: httpx.AsyncClient, address: str) -> list[dict]:
+async def evm_balances_one(client: httpx.AsyncClient, rede: str, address: str) -> list[dict]:
+    """Saldo nativo e dos tokens conhecidos numa rede, direto pelo RPC (reserva do Blockscout)."""
+    net = NETWORKS[rede]
     pad = address.lower()[2:].rjust(64, "0")
+    calls = [{"method": "eth_getBalance", "params": [address, "latest"]}]
+    calls += [{"method": "eth_call", "params": [{"to": c, "data": "0x70a08231" + pad}, "latest"]}
+              for _, c, _ in net["tokens"]]
+    results = await _rpc_batch(client, net["rpc"], calls)
+    amounts = [(net["nativo"], _hex_amount(results[0], 18))]
+    amounts += [(sym, _hex_amount(res, dec)) for (sym, _, dec), res in zip(net["tokens"], results[1:])]
+    return [{"symbol": sym, "qtd": qtd, "rede": net["nome"]} for sym, qtd in amounts if qtd > 0]
+
+
+async def evm_balances(client: httpx.AsyncClient, address: str) -> list[dict]:
     out = []
-    for rede, net in NETWORKS.items():
-        calls = [{"method": "eth_getBalance", "params": [address, "latest"]}]
-        calls += [{"method": "eth_call", "params": [{"to": c, "data": "0x70a08231" + pad}, "latest"]}
-                  for _, c, _ in net["tokens"]]
-        results = await _rpc_batch(client, net["rpc"], calls)
-        amounts = [(net["nativo"], _hex_amount(results[0], 18))]
-        amounts += [(sym, _hex_amount(res, dec)) for (sym, _, dec), res in zip(net["tokens"], results[1:])]
-        for sym, qtd in amounts:
-            if qtd > 0:
-                out.append({"symbol": sym, "qtd": qtd, "rede": net["nome"]})
+    for rede in NETWORKS:
+        out += await evm_balances_one(client, rede, address)
     return out
 
 
@@ -133,19 +137,35 @@ async def btc_balance(client: httpx.AsyncClient, address: str) -> list[dict]:
 
 
 async def fetch_holdings(client: httpx.AsyncClient, addresses: list[dict]) -> dict[str, Any]:
-    """Soma os saldos de todos os endereços por moeda. Um endereço com erro não derruba os outros."""
+    """Tudo dos endereços: tokens somados por moeda, Aave e pools. Um endereço com erro não derruba os outros."""
+    from . import defi  # evita import circular
+
     total: dict[str, dict] = {}
-    erros = []
+    aave, pools, erros = [], [], []
+
+    def add(sym: str, qtd: float, rede: str, preco: float | None = None, nome: str = "", categoria: str = "token"):
+        t = total.setdefault(sym, {"symbol": sym, "qtd": 0.0, "redes": [], "preco_usd": None, "nome": nome, "categoria": categoria})
+        t["qtd"] += qtd
+        if rede not in t["redes"]:
+            t["redes"].append(rede)
+        if t["preco_usd"] is None and preco is not None:
+            t["preco_usd"] = preco
+
     for a in addresses:
-        try:
-            rows = await (evm_balances if a["tipo"] == "evm" else btc_balance)(client, a["endereco"])
-        except ChainError as exc:
-            erros.append(f"{a.get('nome') or short(a['endereco'])}: {exc}")
+        quem = a.get("nome") or short(a["endereco"])
+        if a["tipo"] == "btc":
+            try:
+                for row in await btc_balance(client, a["endereco"]):
+                    add("BTC", row["qtd"], row["rede"])
+            except ChainError as exc:
+                erros.append(f"{quem}: {exc}")
             continue
-        for row in rows:
-            t = total.setdefault(row["symbol"], {"symbol": row["symbol"], "qtd": 0.0, "redes": []})
-            t["qtd"] += row["qtd"]
-            if row["rede"] not in t["redes"]:
-                t["redes"].append(row["rede"])
+        scan = await defi.scan_evm(client, a["endereco"])
+        for r in scan["tokens"]:
+            sym = r["base"] if r["categoria"] == "token" else r["symbol"]
+            add(sym, r["qtd"], r["rede"], r.get("preco_usd"), r.get("nome", ""), r["categoria"])
+        aave += [{**x, "endereco": quem} for x in scan["aave"]]
+        pools += [{**x, "endereco": quem} for x in scan["pools"]]
+        erros += [f"{quem}: {e}" for e in scan["erros"]]
     itens = [{**t, "qtd": round(t["qtd"], 8)} for t in total.values()]
-    return {"itens": itens, "erros": erros}
+    return {"itens": itens, "aave": aave, "pools": pools, "erros": erros}

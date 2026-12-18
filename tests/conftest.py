@@ -1,3 +1,4 @@
+import math
 import json
 
 import json
@@ -109,18 +110,12 @@ class FakeUpstream:
             return httpx.Response(200, json={"USDBRL": {"bid": "5.4321", "ask": "5.4400", "high": "5.5",
                                                         "low": "5.4", "pctChange": "-0.35"}})
         if host.endswith("publicnode.com"):
-            # Ethereum: 1 ETH e nenhum token; Polygon: 100 POL e 250 USDT (6 casas)
+            # Ethereum: 1 ETH e nenhum token; Polygon: 100 POL, 250 USDT, Aave e uma posição Uniswap v3
             calls = json.loads(request.content)
             eth = host.startswith("ethereum")
-            out = []
-            for c in calls:
-                if c["method"] == "eth_getBalance":
-                    res = hex(10**18) if eth else hex(100 * 10**18)
-                else:
-                    usdt_poly = c["params"][0]["to"].lower() == "0xc2132d05d31c914a87c6611c10748aeb04b58e8f"
-                    res = hex(250 * 10**6) if (not eth and usdt_poly) else "0x" + "0" * 64
-                out.append({"jsonrpc": "2.0", "id": c["id"], "result": res})
-            return httpx.Response(200, json=out)
+            return httpx.Response(200, json=[{"jsonrpc": "2.0", "id": c["id"], "result": fake_rpc(c, eth)} for c in calls])
+        if host in ("eth.blockscout.com", "polygon.blockscout.com"):
+            return fake_blockscout(request, host.startswith("eth."))
         if host == "mempool.space":
             return httpx.Response(200, json={"chain_stats": {"funded_txo_sum": 3_000_000, "spent_txo_sum": 1_000_000},
                                              "mempool_stats": {"funded_txo_sum": 0, "spent_txo_sum": 0}})
@@ -284,3 +279,64 @@ def client(upstream, search, news, store, alerts, inbox, fuel_log):
                      fuel_log=fuel_log)
     with TestClient(app) as c:
         yield c
+
+
+# ---------------- Rede (RPC) e Blockscout falsos para a carteira ----------------
+W = lambda v: format(v % (1 << 256), "064x")
+USDC_POLY, WETH_POLY = "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359", "0x7ceb23fd6bc0add59e62ac25578270cff1b9f619"
+NPM, FACTORY, POOL = "0xc36442b4a4522e871399cd717abdd847ab11fe88", "0x1f98431c8ad98523631ae4a59f267346ea31f984", "0x" + "ab" * 20
+AAVE_POLY = "0x794a61358d6845594f94dc1db02a252b5b4814ad"
+# preço do WETH em USDC = 3500 -> preço bruto token1/token0 = 1e12 / 3500
+_TICK = int(math.log(1e12 / 3500) / math.log(1.0001))
+_SQRT = int(math.sqrt(1.0001 ** _TICK) * 2 ** 96)
+_TL, _TU = (_TICK // 10 - 100) * 10, (_TICK // 10 + 100) * 10
+
+
+def _abi_string(txt):
+    b = txt.encode().hex()
+    return "0x" + W(32) + W(len(txt)) + b.ljust(64, "0")
+
+
+def fake_rpc(c, eth):
+    if c["method"] == "eth_getBalance":
+        return hex(10**18) if eth else hex(100 * 10**18)
+    to, data = c["params"][0]["to"].lower(), c["params"][0]["data"]
+    zero = "0x" + "0" * 64
+    if eth:
+        return zero
+    if to == "0xc2132d05d31c914a87c6611c10748aeb04b58e8f" and data.startswith("0x70a08231"):
+        return "0x" + W(250 * 10**6)
+    if to == AAVE_POLY and data.startswith("0xbf92857c"):
+        return "0x" + "".join(W(v) for v in (1000 * 10**8, 400 * 10**8, 300 * 10**8, 8000, 7500, int(1.85e18)))
+    if to == NPM and data.startswith("0x70a08231"):
+        return "0x" + W(1)
+    if to == NPM and data.startswith("0x2f745c59"):
+        return "0x" + W(777)
+    if to == NPM and data.startswith("0x99fbab88"):
+        return "0x" + "".join(W(v) for v in (0, 0, int(USDC_POLY, 16), int(WETH_POLY, 16), 500, _TL, _TU, 10**15, 0, 0, 2 * 10**6, 0))
+    if to == FACTORY and data.startswith("0x1698ee82"):
+        return "0x" + W(int(POOL, 16))
+    if to == POOL and data.startswith("0x3850c7bd"):
+        return "0x" + W(_SQRT) + W(_TICK) + "0" * 64 * 5
+    if to in (USDC_POLY, WETH_POLY) and data.startswith("0x313ce567"):
+        return "0x" + W(6 if to == USDC_POLY else 18)
+    if to in (USDC_POLY, WETH_POLY) and data.startswith("0x95d89b41"):
+        return _abi_string("USDC" if to == USDC_POLY else "WETH")
+    return zero
+
+
+def fake_blockscout(request, eth):
+    path = request.url.path
+    if path.endswith("/token-balances"):
+        if eth:
+            return httpx.Response(200, json=[])
+        tok = lambda sym, name, dec, rate=None, typ="ERC-20", addr="0x" + "11" * 20: {
+            "address": addr, "symbol": sym, "name": name, "decimals": str(dec), "type": typ, "exchange_rate": rate}
+        return httpx.Response(200, json=[
+            {"token": tok("USDT", "Tether USD", 6, "1.0"), "value": str(250 * 10**6)},
+            {"token": tok("aPolWETH", "Aave Polygon WETH", 18), "value": str(5 * 10**17)},
+            {"token": tok("variableDebtPolUSDC", "Aave Polygon Variable Debt USDC", 6), "value": str(400 * 10**6)},
+            {"token": tok("FREE-AIRDROP", "Visit spam.site", 18), "value": str(10**24)},
+            {"token": tok("UNI-V3-POS", "Uniswap V3 Positions NFT-V1", 0, typ="ERC-721"), "value": "1", "token_id": "777"},
+        ])
+    return httpx.Response(200, json={"coin_balance": str(10**18 if eth else 100 * 10**18), "exchange_rate": "3500" if eth else "0.25"})

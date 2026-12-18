@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 
-from . import onchain, providers, system
+from . import defi, onchain, providers, system
 from .assistant import Assistant, wants_vision
 from .cache import TTLCache
 from .config import Settings
@@ -100,6 +100,11 @@ class InboxIn(BaseModel):
 class WalletIn(BaseModel):
     itens: list[dict] = Field(default_factory=list, max_length=100)
     precos: dict[str, float] | None = None  # preço médio (US$) das moedas que vêm dos endereços
+
+
+class WalletViewIn(BaseModel):
+    ocultos: list[str] = Field(default_factory=list, max_length=300)
+    min_usd: float = Field(default=1.0, ge=0, le=1_000_000)
 
 
 class AddressesIn(BaseModel):
@@ -267,6 +272,7 @@ def create_app(
                 await state["client"].aclose()
 
     app = FastAPI(title="Sexta-feira", version="0.1.0", lifespan=lifespan)
+    app.state.cache = cache  # os testes controlam o relógio
 
     @app.middleware("http")
     async def no_stale_web(request: Request, call_next):
@@ -727,7 +733,13 @@ def create_app(
 
     @app.get("/api/news")
     async def news_route():
-        return await _serve("news", settings.news_ttl, lambda c, _s: news_mod.fetch_news(c, regions, (settings.ollama_url, settings.chat_model)))
+        data = await _serve("news", settings.news_ttl, lambda c, _s: news_mod.fetch_news(c, regions, (settings.ollama_url, settings.chat_model)))
+        if not data.get("cached") and any(r.get("erro") for r in data.get("regioes", [])):
+            # uma região falhou: tenta de novo em 5 min, em vez de esperar o intervalo inteiro
+            entry = cache._data.get("news")
+            if entry:
+                cache._data["news"] = (cache._clock() - settings.news_ttl + 300, entry[1])
+        return data
 
     # ---------------- Gráfico de 7 dias e carteira ----------------
     @app.get("/api/chart")
@@ -763,13 +775,65 @@ def create_app(
         try:
             chain = await _holdings()
         except Exception as exc:  # RPC fora do ar: mostra só o que foi cadastrado à mão
-            chain = {"itens": [], "erros": [str(exc)]}
+            chain = {"itens": [], "aave": [], "pools": [], "erros": [str(exc)]}
         entries = [{"symbol": h["symbol"], "qtd": h["qtd"], "preco_medio": precos.get(h["symbol"]),
-                    "tipo": "carteira", "fonte": "endereço", "redes": h["redes"]} for h in chain["itens"]]
+                    "tipo": "carteira", "fonte": "endereço", "redes": h["redes"], "preco_usd": h.get("preco_usd"),
+                    "categoria": h.get("categoria", "token"), "nome": h.get("nome", "")} for h in chain["itens"]]
         entries += [{**e, "fonte": "manual"} for e in _wallet()]
         out = market.portfolio(entries, crypto_data, usd)
-        return {**out, "configured": bool(entries or _addresses()), "enderecos": len(_addresses()),
+        view = _wallet_view()
+        hidden, min_usd = set(view["ocultos"]), view["min_usd"]
+
+        # preço de qualquer moeda: painel (CoinGecko) > Blockscout > estável = 1
+        price = {c["symbol"]: c.get("usd") for c in (crypto_data or {}).get("coins", [])}
+        for i in out["itens"]:
+            if i.get("preco") is not None:
+                price.setdefault(i["symbol"], i["preco"])
+
+        def px(sym: str, fallback: float | None = None) -> float | None:
+            s2 = defi.norm(sym)
+            if s2 in defi.STABLE or s2 in ("USDC", "USDT", "DAI"):
+                return 1.0
+            return price.get(s2) if price.get(s2) is not None else fallback
+
+        for i in out["itens"]:
+            i["chave"] = f"{'pool' if i.get('categoria') == 'pool' else 'token'}:{i['symbol']}:{i.get('fonte')}:{i.get('tipo')}"
+            small = i["valor_usd"] is None or i["valor_usd"] < min_usd
+            i["oculto"] = i["chave"] in hidden or (i.get("fonte") == "endereço" and small)
+        aave = []
+        for a in chain.get("aave", []):
+            for lst in ("depositos", "dividas"):
+                for d in a.get(lst, []):
+                    p = px(d["symbol"], d.get("preco_usd"))
+                    d["usd"] = round(d["qtd"] * p, 2) if p is not None else None
+            key = f"aave:{a['rede']}:{a.get('endereco', '')}"
+            aave.append({**a, "chave": key, "oculto": key in hidden})
+        pools = []
+        for p in chain.get("pools", []):
+            p0, p1 = px(p["sym0"]), px(p["sym1"])
+            v = (p["qtd0"] * p0 if p0 is not None else 0) + (p["qtd1"] * p1 if p1 is not None else 0)
+            fees = (p["taxas0"] * (p0 or 0)) + (p["taxas1"] * (p1 or 0))
+            key = f"uni:{p['rede']}:{p['id']}"
+            pools.append({**p, "usd": round(v, 2) if (p0 is not None or p1 is not None) else None,
+                          "taxas_usd": round(fees, 2), "chave": key, "oculto": key in hidden})
+        defi_total = sum((a.get("colateral_usd") or 0) - (a.get("divida_usd") or 0) for a in aave if not a["oculto"])
+        defi_total += sum(p["usd"] or 0 for p in pools if not p["oculto"])
+        visible_tokens = sum(i["valor_usd"] or 0 for i in out["itens"] if not i["oculto"])
+        patrimonio = round(visible_tokens + defi_total, 2)
+        return {**out, "aave": aave, "pools": pools, "patrimonio_usd": patrimonio,
+                "patrimonio_brl": round(patrimonio * usd, 2) if usd else None, "visao": view,
+                "configured": bool(entries or _addresses()), "enderecos": len(_addresses()),
                 "erros": chain["erros"], "precos_medios": precos}
+
+    def _wallet_view() -> dict:
+        v = store.prefs.get("carteira_visao") or {}
+        return {"ocultos": list(v.get("ocultos") or []), "min_usd": float(v.get("min_usd", 1.0))}
+
+    @app.put("/api/wallet/view")
+    async def wallet_view_save(body: WalletViewIn):
+        """O que aparece no painel: itens escondidos e o valor mínimo para mostrar um token do endereço."""
+        store.set_prefs({"carteira_visao": {"ocultos": [k[:120] for k in body.ocultos][:300], "min_usd": body.min_usd}})
+        return _wallet_view()
 
     @app.put("/api/portfolio")
     async def portfolio_save(body: WalletIn):

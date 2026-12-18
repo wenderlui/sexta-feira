@@ -164,34 +164,83 @@ window.addEventListener("resize", () => { if (document.body.dataset.page === "wi
 
 // ---------------- Carteira e trade ----------------
 let lastPortfolio = null;
+const prevVal = new Map(); // para piscar verde/vermelho quando um valor muda
 const pctTxt = (v) => (v == null ? "" : `${v > 0 ? "+" : ""}${v.toFixed(1).replace(".", ",")}%`);
+const usdTxt = (v) => (v == null ? "--" : `US$ ${formatMoney(v)}`);
+const qtdTxt = (q) => Number(q).toLocaleString("pt-BR", { maximumFractionDigits: q < 1 ? 6 : q < 100 ? 4 : 2 });
+// cor fixa por moeda (a mesma do gráfico), para não trocar de cor quando a ordem muda
+const EXTRA = ["#9b7bea", "#e0559b", "#5fb3b3", "#b0884f", "#8a96a8"];
+const colorFor = (sym) => ({ BTC: "#338ced", ETH: "#e76624", POL: "#00a888", USDT: "#d28e05" })[sym]
+  || EXTRA[[...sym].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % EXTRA.length];
+function flash(key, val) {
+  const old = prevVal.get(key); prevVal.set(key, val);
+  return old == null || val == null || old === val ? "" : val > old ? " flash-up" : " flash-down";
+}
+function countUp(el, to) {
+  const from = Number(el.dataset.v || to);
+  el.dataset.v = to;
+  const t0 = performance.now(), dur = 900;
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / dur), e = 1 - (1 - k) ** 3;
+    el.textContent = usdTxt(from + (to - from) * e);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function healthClass(h) { return h == null ? "ok" : h < 1.2 ? "bad" : h < 2 ? "warn" : "ok"; }
 async function loadWallet() {
-  const body = $("w-wallet");
+  const box = $("w-wallet");
   try {
     const p = lastPortfolio = await api("/api/portfolio");
     if (!p.configured) {
-      body.innerHTML = `<tr><td class="muted">Coloque o endereço da carteira em ⚙ AJUSTES › CARTEIRA.</td></tr>`;
-      $("w-wallet-total").textContent = ""; $("w-wallet-day").textContent = ""; return;
+      box.innerHTML = `<p class="muted">Coloque o endereço da carteira em ⚙ AJUSTES › CARTEIRA.</p>`;
+      $("w-wallet-total").textContent = "--"; $("w-wallet-day").textContent = ""; $("w-alloc").innerHTML = ""; return;
     }
-    const order = [...p.itens].sort((a, b) => (a.tipo === b.tipo ? (b.valor_usd || 0) - (a.valor_usd || 0) : a.tipo === "carteira" ? -1 : 1));
-    body.innerHTML = order.map((i) => {
-      const d = formatChange(i.var_24h_pct), l = formatChange(i.lucro_pct);
-      const qtd = Number(i.qtd).toLocaleString("pt-BR", { maximumFractionDigits: i.qtd < 1 ? 6 : 2 });
-      return `<tr><td><span class="tag ${i.tipo}">${i.tipo === "trade" ? "TRADE" : "HOLD"}</span> ${esc(i.symbol)}${i.redes ? ` <small class="muted" title="${esc(i.redes.join(", "))}">⛓</small>` : ""}</td>
-        <td class="num">${esc(qtd)}</td><td class="num">US$ ${formatMoney(i.valor_usd)}</td>
-        <td class="${d.cls}" title="24 horas">${pctTxt(i.var_24h_pct)}</td>
-        <td class="${l.cls}" title="lucro sobre o preço médio">${i.lucro_pct != null ? l.text : ""}</td></tr>`;
-    }).join("") || `<tr><td class="muted">Nenhum saldo encontrado nos endereços.</td></tr>`;
-    const l = formatChange(p.total_usd && p.lucro_usd ? (p.lucro_usd / (p.total_usd - p.lucro_usd)) * 100 : null);
-    $("w-wallet-total").innerHTML = `US$ ${formatMoney(p.total_usd)}${p.total_brl ? ` · ${brl(p.total_brl)}` : ""} <span class="${l.cls}">${p.lucro_usd ? l.text : ""}</span>`;
+    const itens = p.itens.filter((i) => !i.oculto).sort((a, b) => (b.valor_usd || 0) - (a.valor_usd || 0));
+    const aave = (p.aave || []).filter((a) => !a.oculto), pools = (p.pools || []).filter((x) => !x.oculto);
+    countUp($("w-wallet-total"), p.patrimonio_usd ?? p.total_usd ?? 0);
+    $("w-wallet-brl").textContent = p.patrimonio_brl ? brl(p.patrimonio_brl) : "";
     const day = formatChange(p.var_24h_pct);
     const parts = [];
-    if (p.var_24h_usd != null) parts.push(`<span class="${day.cls}">24h ${p.var_24h_usd >= 0 ? "+" : "−"}US$ ${formatMoney(Math.abs(p.var_24h_usd))} (${pctTxt(p.var_24h_pct)})</span>`);
+    if (p.var_24h_usd != null) parts.push(`<span class="pill ${day.cls}">24h ${p.var_24h_usd >= 0 ? "+" : "−"}US$ ${formatMoney(Math.abs(p.var_24h_usd))} · ${pctTxt(p.var_24h_pct)}</span>`);
     if (p.maior_alta) parts.push(`<span class="up">▲ ${esc(p.maior_alta.symbol)} ${pctTxt(p.maior_alta.pct)}</span>`);
     if (p.maior_queda) parts.push(`<span class="down">▼ ${esc(p.maior_queda.symbol)} ${pctTxt(p.maior_queda.pct)}</span>`);
-    if (p.erros?.length) parts.push(`<span class="muted" title="${esc(p.erros.join(" · "))}">⚠ endereço sem resposta</span>`);
-    $("w-wallet-day").innerHTML = parts.join(" · ");
-  } catch (e) { body.innerHTML = `<tr><td class="muted">${esc(e.message)}</td></tr>`; }
+    $("w-wallet-day").innerHTML = parts.join(" ");
+    // barra de alocação: quanto cada moeda pesa no total
+    const total = itens.reduce((s, i) => s + (i.valor_usd || 0), 0) || 1;
+    const colorOf = new Map(itens.map((i) => [i.symbol + i.tipo, colorFor(i.symbol)]));
+    $("w-alloc").innerHTML = itens.filter((i) => i.valor_usd > 0).map((i) =>
+      `<i style="flex:${i.valor_usd / total};background:${colorOf.get(i.symbol + i.tipo)}" title="${esc(i.symbol)} ${Math.round((i.valor_usd / total) * 100)}%"></i>`).join("");
+
+    const tokens = itens.map((i) => {
+      const d = formatChange(i.var_24h_pct), l = formatChange(i.lucro_pct);
+      const share = Math.round(((i.valor_usd || 0) / total) * 100);
+      return `<div class="tk${flash("t" + i.chave, i.valor_usd)}">
+        <div class="tk-top"><i style="background:${colorOf.get(i.symbol + i.tipo)}"></i><b>${esc(i.symbol)}</b>
+<em class="${d.cls}">${pctTxt(i.var_24h_pct)}</em></div>
+        <div class="tk-val">${usdTxt(i.valor_usd)}</div>
+        <div class="tk-sub">${i.tipo === "trade" ? '<span class="tag trade">TRADE</span>' : ""}<span>${esc(qtdTxt(i.qtd))}</span><span>${share}%</span>${i.lucro_pct != null ? `<span class="${l.cls}">${l.text}</span>` : ""}</div>
+      </div>`;
+    }).join("");
+    const aaveHtml = aave.map((a) => {
+      const h = a.saude, hc = healthClass(h);
+      const pct = h == null ? 100 : Math.max(4, Math.min(100, ((h - 1) / 2) * 100));
+      const lst = (arr, cls) => arr.map((x) => `<span class="${cls}">${esc(x.symbol)} ${esc(qtdTxt(x.qtd))}${x.usd != null ? ` · ${usdTxt(x.usd)}` : ""}</span>`).join("");
+      return `<div class="df aave${flash("a" + a.chave, a.saude)}">
+        <div class="df-head"><b>AAVE</b><small>${esc(a.rede)}</small><em class="hf ${hc}">${h == null ? "sem dívida" : `saúde ${String(h).replace(".", ",")}`}</em></div>
+        <div class="hf-bar ${hc}"><div style="width:${pct}%"></div></div>
+        <div class="df-row"><span>Depositado <b>${usdTxt(a.colateral_usd)}</b></span><span>Dívida <b>${usdTxt(a.divida_usd)}</b></span><span>Livre <b>${usdTxt(a.disponivel_usd)}</b></span></div>
+        <div class="df-list">${lst(a.depositos || [], "dep")}${lst(a.dividas || [], "div")}</div></div>`;
+    }).join("");
+    const poolHtml = pools.map((x) => `<div class="df pool${flash("p" + x.chave, x.usd)}">
+        <div class="df-head"><b>${esc(x.sym0)}/${esc(x.sym1)}</b><small>Uniswap v3 · ${esc(x.rede)} · ${String(x.taxa_pct).replace(".", ",")}%</small>
+          <em class="range ${x.dentro ? "in" : "out"}">${x.dentro ? "● NA FAIXA" : "○ FORA DA FAIXA"}</em></div>
+        <div class="df-row"><span>Vale <b>${usdTxt(x.usd)}</b></span><span>${esc(qtdTxt(x.qtd0))} ${esc(x.sym0)} + ${esc(qtdTxt(x.qtd1))} ${esc(x.sym1)}</span>
+          ${x.taxas_usd ? `<span>Taxas <b class="up">${usdTxt(x.taxas_usd)}</b></span>` : ""}</div></div>`).join("");
+    box.innerHTML = `${tokens ? `<div class="tk-grid">${tokens}</div>` : ""}${aaveHtml}${poolHtml}
+      ${p.erros?.length ? `<p class="muted warn-line" title="${esc(p.erros.join(" · "))}">⚠ ${esc(p.erros[0])}${p.erros.length > 1 ? ` (+${p.erros.length - 1})` : ""}</p>` : ""}`
+      || `<p class="muted">Nenhum saldo encontrado nos endereços.</p>`;
+  } catch (e) { box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
 }
 // A Sexta-feira lê a carteira (os dados vão junto no contexto) e comenta em voz alta
 $("w-wallet-ai")?.addEventListener("click", () => {
@@ -288,7 +337,8 @@ async function loadWalletEditor() {
     const manual = p.itens.filter((i) => i.fonte !== "endereço");
     $("wallet-rows").replaceChildren(...(manual.length ? manual : [{}]).map(walletRow));
     $("addr-rows").replaceChildren(...(a.enderecos.length ? a.enderecos : [{}]).map(addrRow));
-    const chain = p.itens.filter((i) => i.fonte === "endereço");
+    renderViewList(p);
+    const chain = p.itens.filter((i) => i.fonte === "endereço" && i.categoria !== "pool");
     $("avg-box").hidden = !chain.length;
     $("avg-rows").replaceChildren(...chain.map((i) => {
       const lab = document.createElement("label");
@@ -306,6 +356,23 @@ function addrRow(a = {}) {
   tr.querySelector("button").addEventListener("click", () => tr.remove());
   return tr;
 }
+function renderViewList(p) {
+  const rows = [
+    ...p.itens.filter((i) => i.fonte === "endereço").map((i) => ({ k: i.chave, t: `${i.symbol}`, d: `${usdTxt(i.valor_usd)} · ${(i.redes || []).join(", ")}`, on: !(p.visao?.ocultos || []).includes(i.chave), small: i.oculto && !(p.visao?.ocultos || []).includes(i.chave) })),
+    ...(p.aave || []).map((a) => ({ k: a.chave, t: `Aave · ${a.rede}`, d: `saúde ${a.saude ?? "sem dívida"}`, on: !a.oculto })),
+    ...(p.pools || []).map((x) => ({ k: x.chave, t: `Pool ${x.sym0}/${x.sym1}`, d: `${x.rede} · ${usdTxt(x.usd)}`, on: !x.oculto })),
+  ];
+  $("view-min").value = p.visao?.min_usd ?? 1;
+  $("view-list").innerHTML = rows.map((r) => `<label class="view-item"><input type="checkbox" data-k="${esc(r.k)}" ${r.on ? "checked" : ""}>
+    <b>${esc(r.t)}</b><small>${esc(r.d)}${r.small ? " · abaixo do mínimo" : ""}</small></label>`).join("") || '<p class="muted">Nada lido dos endereços ainda.</p>';
+}
+$("view-save")?.addEventListener("click", async () => {
+  const ocultos = [...$("view-list").querySelectorAll("input[data-k]")].filter((x) => !x.checked).map((x) => x.dataset.k);
+  try {
+    await api("/api/wallet/view", { method: "PUT", body: JSON.stringify({ ocultos, min_usd: Number($("view-min").value || 0) }) });
+    $("addr-saved").textContent = "Salvo: o painel já mostra só o que você escolheu."; await loadWallet(); renderViewList(lastPortfolio);
+  } catch (e) { $("addr-saved").textContent = e.message; }
+});
 $("addr-add")?.addEventListener("click", () => $("addr-rows").append(addrRow()));
 $("addr-save")?.addEventListener("click", async () => {
   const enderecos = [...$("addr-rows").querySelectorAll("tr")].map((tr) => Object.fromEntries(
@@ -359,7 +426,8 @@ every(loadCar, 600, 3); // trava e autonomia; o gasto de ontem só muda uma vez 
   setTimeout(() => { loadCar(); carDaily(); }, next - Date.now());
 })();
 every(loadNews, 1800, 4);
-every(() => { loadChart(); loadWallet(); }, 1800, 2);
+every(loadChart, 1800, 2);
+every(loadWallet, 300, 3); // saldos, Aave e pools a cada 5 min (o PC guarda por 10)
 every(loadCams, 120, 5);
 every(refreshCamImages, 60, 5);
 document.addEventListener("visibilitychange", () => { if (visible()) loadAll(); });

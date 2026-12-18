@@ -99,10 +99,13 @@ def portfolio(entries: list[dict], crypto: dict | None, usdbrl: float | None) ->
     if crypto and crypto.get("usdt_brl") and usdbrl:
         prices.setdefault("USDT", crypto["usdt_brl"] / usdbrl)
     prices.setdefault("USDT", 1.0)
-    prices.setdefault("USDC", 1.0)
+    for stable in ("USDC", "DAI"):
+        prices.setdefault(stable, 1.0)
     rows, total, cost, day = [], 0.0, 0.0, 0.0
     for e in entries:
         p = prices.get(e["symbol"])
+        if p is None:
+            p = e.get("preco_usd")  # token fora do painel: preço do Blockscout
         value = p * e["qtd"] if p is not None else None
         paid = e["preco_medio"] * e["qtd"] if e.get("preco_medio") else None
         c24 = chg.get(e["symbol"])

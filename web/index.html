@@ -86,18 +86,21 @@
       <div id="w-news" class="w-news-cols"><p class="muted">Carregando…</p></div>
     </section>
     <section class="panel w-cripto" aria-labelledby="wk-title">
-      <h2 id="wk-title"><span>CRIPTO · 7 DIAS</span> <em id="w-chart-meta"></em></h2>
-      <div class="w-chart-wrap">
-        <svg id="w-chart" class="w-chart" role="img" aria-label="Variação de BTC, ETH, POL e USDT/BRL em 7 dias"></svg>
-        <div class="w-tip" id="w-tip" hidden></div>
+      <h2 id="wk-title"><span>CARTEIRA CRIPTO</span> <em id="w-chart-meta"></em></h2>
+      <div class="w-hero">
+        <div class="w-hero-val"><small>PATRIMÔNIO</small><b id="w-wallet-total" class="num">--</b><span id="w-wallet-brl"></span></div>
+        <div class="w-hero-day" id="w-wallet-day"></div>
+        <button type="button" class="w-ai" id="w-wallet-ai" title="A Sexta-feira lê a carteira e comenta">✦ ANALISAR</button>
       </div>
-      <div class="w-legend" id="w-legend"></div>
-      <div class="w-wallet">
-        <h3>CARTEIRA E TRADE <em id="w-wallet-total"></em></h3>
-        <div class="w-wallet-day"><span id="w-wallet-day"></span>
-          <button type="button" class="w-ai" id="w-wallet-ai" title="A Sexta-feira lê a carteira e comenta">✦ ANALISAR</button></div>
-        <table><tbody id="w-wallet"></tbody></table>
+      <div class="w-alloc" id="w-alloc" aria-hidden="true"></div>
+      <div class="w-chart-row">
+        <div class="w-chart-wrap">
+          <svg id="w-chart" class="w-chart" role="img" aria-label="Variação de BTC, ETH, POL e USDT/BRL em 7 dias"></svg>
+          <div class="w-tip" id="w-tip" hidden></div>
+        </div>
+        <div class="w-legend" id="w-legend"></div>
       </div>
+      <div class="w-wallet" id="w-wallet"></div>
     </section>
     <section class="panel w-cams" aria-labelledby="wcam-title">
       <h2 id="wcam-title"><span>CÂMERAS</span> <em id="w-cams-meta"></em></h2>
@@ -303,6 +306,11 @@
             <div class="avg-grid" id="avg-rows"></div>
             <div class="field"><span></span><div><button class="btn primary" type="button" id="avg-save">SALVAR</button></div></div>
           </div>
+          <h3 class="sub">O que aparece no painel</h3>
+          <p>Desmarque o que não quer ver. Tokens do endereço abaixo do valor mínimo ficam escondidos (bom para tokens de spam).</p>
+          <div class="field"><label for="view-min">Valor mínimo (US$)</label><input id="view-min" type="number" min="0" step="any" value="1"></div>
+          <div class="view-list" id="view-list"></div>
+          <div class="field"><span></span><div><button class="btn primary" type="button" id="view-save">SALVAR</button></div></div>
           <h3 class="sub">Cadastradas à mão (corretora, trade)</h3>
           <p>O que não está nos endereços. O painel calcula o valor e o lucro com os preços do dia. Fica salvo só no PC.</p>
           <table class="wallet-edit"><thead><tr><th>Moeda</th><th>Quantidade</th><th>Preço médio (US$)</th><th>Tipo</th><th>Nota</th><th></th></tr></thead>

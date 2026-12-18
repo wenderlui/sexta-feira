@@ -151,7 +151,7 @@ def build_context(s: Settings, panel: dict[str, Any]) -> str:
             if tit:
                 lines.append(f"Notícias de {r['nome']}: {tit}.")
     cart = panel.get("carteira")
-    if cart and cart.get("itens"):
+    if cart and (cart.get("itens") or cart.get("aave") or cart.get("pools")):
         brl_txt = f" (R$ {cart['total_brl']})" if cart.get("total_brl") else ""
         line = f"Carteira de cripto do usuário: total US$ {cart['total_usd']}{brl_txt}"
         if cart.get("var_24h_usd") is not None:
@@ -159,8 +159,8 @@ def build_context(s: Settings, panel: dict[str, Any]) -> str:
         if cart.get("lucro_usd"):
             line += f", lucro sobre o preço médio US$ {cart['lucro_usd']}"
         parts = []
-        for i in cart["itens"]:
-            if i.get("valor_usd") is None:
+        for i in cart.get("itens") or []:
+            if i.get("valor_usd") is None or i.get("oculto"):
                 continue
             p = f"{i['symbol']} {i['qtd']} = US$ {i['valor_usd']}"
             if i.get("var_24h_pct") is not None:
@@ -171,6 +171,21 @@ def build_context(s: Settings, panel: dict[str, Any]) -> str:
                 p += ", trade"
             parts.append(p)
         lines.append(line + ". Moedas: " + "; ".join(parts) + ".")
+        for a in cart.get("aave") or []:
+            if a.get("oculto"):
+                continue
+            dep = ", ".join(f"{d['symbol']} {round(d['qtd'], 6)}" for d in a.get("depositos", []))
+            div = ", ".join(f"{d['symbol']} {round(d['qtd'], 6)}" for d in a.get("dividas", []))
+            lines.append(f"Aave na {a['rede']}: colateral US$ {a.get('colateral_usd')}, dívida US$ {a.get('divida_usd')}, "
+                         f"fator de saúde {a.get('saude') or 'sem dívida'} (abaixo de 1 é liquidado)"
+                         + (f"; depósitos {dep}" if dep else "") + (f"; dívidas {div}" if div else "") + ".")
+        for p in cart.get("pools") or []:
+            if p.get("oculto"):
+                continue
+            lines.append(f"Pool Uniswap v3 na {p['rede']}: {p['sym0']}/{p['sym1']} taxa {p['taxa_pct']}%, "
+                         f"{'dentro' if p['dentro'] else 'FORA'} da faixa, vale US$ {p.get('usd')}, taxas a receber US$ {p.get('taxas_usd')}.")
+        if cart.get("patrimonio_usd") is not None:
+            lines.append(f"Patrimônio total em cripto (tokens + Aave líquido + pools): US$ {cart['patrimonio_usd']}.")
         lines.append("Ao analisar a carteira: use só esses números, diga o que subiu e o que caiu, aponte concentração "
                      "e risco, dê dicas práticas e curtas, sem prometer lucro, e lembre que não é recomendação profissional.")
     chart = panel.get("chart")
