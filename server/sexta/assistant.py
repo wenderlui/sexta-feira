@@ -151,7 +151,7 @@ def build_context(s: Settings, panel: dict[str, Any]) -> str:
             if tit:
                 lines.append(f"Notícias de {r['nome']}: {tit}.")
     cart = panel.get("carteira")
-    if cart and (cart.get("itens") or cart.get("aave") or cart.get("pools")):
+    if cart and (cart.get("itens") or cart.get("aave") or cart.get("pools") or cart.get("trades")):
         brl_txt = f" (R$ {cart['total_brl']})" if cart.get("total_brl") else ""
         line = f"Carteira de cripto do usuário: total US$ {cart['total_usd']}{brl_txt}"
         if cart.get("var_24h_usd") is not None:
@@ -184,8 +184,15 @@ def build_context(s: Settings, panel: dict[str, Any]) -> str:
                 continue
             lines.append(f"Pool Uniswap v3 na {p['rede']}: {p['sym0']}/{p['sym1']} taxa {p['taxa_pct']}%, "
                          f"{'dentro' if p['dentro'] else 'FORA'} da faixa, vale US$ {p.get('usd')}, taxas a receber US$ {p.get('taxas_usd')}.")
+        for t in cart.get("trades") or []:
+            if t.get("oculto"):
+                continue
+            pos = "; ".join(f"{x['lado']} {x['tamanho']} {x['coin']} a US$ {x['entrada']}, {x.get('alavancagem')}x, "
+                            f"lucro aberto US$ {x.get('pnl_usd')}, liquidação em US$ {x.get('liquidacao')}" for x in t.get("posicoes", []))
+            lines.append(f"Conta de trade na {t['plataforma']}: vale US$ {t.get('usd')} (já com o lucro aberto)"
+                         + (f"; posições: {pos}" if pos else "; sem posição aberta") + ".")
         if cart.get("patrimonio_usd") is not None:
-            lines.append(f"Patrimônio total em cripto (tokens + Aave líquido + pools): US$ {cart['patrimonio_usd']}.")
+            lines.append(f"Patrimônio total em cripto (tokens + Aave líquido + pools + conta de trade): US$ {cart['patrimonio_usd']}.")
         lines.append("Ao analisar a carteira: use só esses números, diga o que subiu e o que caiu, aponte concentração "
                      "e risco, dê dicas práticas e curtas, sem prometer lucro, e lembre que não é recomendação profissional.")
     chart = panel.get("chart")

@@ -223,6 +223,48 @@ async def uniswap_positions(client, rede: str, address: str) -> list[dict]:
     return out
 
 
+HYPERLIQUID = "https://api.hyperliquid.xyz/info"
+
+
+async def hyperliquid(client: httpx.AsyncClient, address: str) -> dict | None:
+    """Conta de trade na Hyperliquid (é onde a OneKey abre os Perps): valor da conta e posições abertas."""
+    async def info(kind: str) -> Any:
+        r = await client.post(HYPERLIQUID, json={"type": kind, "user": address.lower()}, timeout=12)
+        r.raise_for_status()
+        return r.json()
+
+    perp = await info("clearinghouseState")
+    if not isinstance(perp, dict):
+        raise ValueError("resposta fora do formato")
+    posicoes = []
+    for ap in perp.get("assetPositions") or []:
+        p = (ap or {}).get("position") or {}
+        szi = _f(p.get("szi"))
+        if not szi:
+            continue
+        lev = p.get("leverage") or {}
+        posicoes.append({"coin": str(p.get("coin", "?")), "lado": "COMPRA" if szi > 0 else "VENDA", "tamanho": abs(szi),
+                         "entrada": _f(p.get("entryPx")), "valor_usd": _f(p.get("positionValue")),
+                         "pnl_usd": _f(p.get("unrealizedPnl")), "retorno_pct": round((_f(p.get("returnOnEquity")) or 0) * 100, 2),
+                         "alavancagem": _f(lev.get("value")), "liquidacao": _f(p.get("liquidationPx")),
+                         "margem_usd": _f(p.get("marginUsed"))})
+    spot = await info("spotClearinghouseState")
+    spot_usd = sum(_f(b.get("total")) or 0 for b in ((spot or {}).get("balances") or [])
+                   if norm(str(b.get("coin", ""))) in STABLE)
+    try:
+        modo = await info("userAbstraction")
+    except (httpx.HTTPError, ValueError):
+        modo = None
+    perp_usd = _f((perp.get("marginSummary") or {}).get("accountValue")) or 0.0
+    # conta unificada: o USDC do spot já é a margem e já inclui o lucro aberto; somar o perp seria contar duas vezes
+    unificada = modo == "unifiedAccount"
+    total = spot_usd if unificada else perp_usd + spot_usd
+    if not total and not posicoes:
+        return None
+    return {"conta_usd": round(total, 2), "unificada": unificada, "posicoes": posicoes,
+            "pnl_usd": round(sum(p["pnl_usd"] or 0 for p in posicoes), 2)}
+
+
 async def scan_evm(client: httpx.AsyncClient, address: str) -> dict[str, Any]:
     """Tokens, Aave e pools em Ethereum e Polygon. Cada parte que falhar vira um aviso, sem derrubar o resto."""
     tokens, aave, pools, erros = [], [], [], []
@@ -261,4 +303,11 @@ async def scan_evm(client: httpx.AsyncClient, address: str) -> dict[str, Any]:
             pools += await uniswap_positions(client, rede, address)
         except onchain.ChainError as exc:
             erros.append(f"Pools {nome}: {exc}")
-    return {"tokens": tokens, "aave": aave, "pools": pools, "erros": erros}
+    trades = []
+    try:
+        hl = await hyperliquid(client, address)
+        if hl:
+            trades.append({"plataforma": "Hyperliquid", **hl})
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
+        erros.append(f"Trade (Hyperliquid): {exc.__class__.__name__}")
+    return {"tokens": tokens, "aave": aave, "pools": pools, "trades": trades, "erros": erros}

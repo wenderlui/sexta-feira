@@ -772,7 +772,7 @@ def create_app(
         try:
             chain = await _holdings()
         except Exception as exc:  # RPC fora do ar: mostra só o que foi cadastrado à mão
-            chain = {"itens": [], "aave": [], "pools": [], "erros": [str(exc)]}
+            chain = {"itens": [], "aave": [], "pools": [], "trades": [], "erros": [str(exc)]}
         entries = [{"symbol": h["symbol"], "qtd": h["qtd"], "preco_medio": precos.get(h["symbol"]),
                     "tipo": "carteira", "fonte": "endereço", "redes": h["redes"], "preco_usd": h.get("preco_usd"),
                     "categoria": h.get("categoria", "token"), "nome": h.get("nome", "")} for h in chain["itens"]]
@@ -815,9 +815,16 @@ def create_app(
                           "taxas_usd": round(fees, 2), "chave": key, "oculto": key in hidden})
         defi_total = sum((a.get("colateral_usd") or 0) - (a.get("divida_usd") or 0) for a in aave if not a["oculto"])
         defi_total += sum(p["usd"] or 0 for p in pools if not p["oculto"])
+        trades = []
+        for t in chain.get("trades", []):
+            key = f"trade:{t['plataforma']}:{t.get('endereco', '')}"
+            trades.append({**t, "usd": t.get("conta_usd") or 0,
+                           "chave": key, "oculto": key in hidden})
+        # conta de trade: o valor da conta já inclui o lucro ou prejuízo das posições abertas
+        defi_total += sum(t["usd"] for t in trades if not t["oculto"])
         visible_tokens = sum(i["valor_usd"] or 0 for i in out["itens"] if not i["oculto"])
         patrimonio = round(visible_tokens + defi_total, 2)
-        return {**out, "aave": aave, "pools": pools, "patrimonio_usd": patrimonio,
+        return {**out, "aave": aave, "pools": pools, "trades": trades, "patrimonio_usd": patrimonio,
                 "patrimonio_brl": round(patrimonio * usd, 2) if usd else None, "visao": view,
                 "configured": bool(entries or _addresses()), "enderecos": len(_addresses()),
                 "erros": chain["erros"], "precos_medios": precos}

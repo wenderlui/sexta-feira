@@ -1213,3 +1213,8 @@ html[data-theme="claro"] .hf-bar { background: rgba(15, 40, 70, 0.1); }
   .topbar .chips { min-width: 0; justify-content: center; }
   .qbar { flex-wrap: wrap; justify-content: center; }
 }
+
+/* conta de trade (Hyperliquid) */
+.df.trade { border-left: 3px solid var(--amber); }
+.df-row b.up, .df-row small.up { color: var(--up); }
+.df-row b.down, .df-row small.down { color: var(--down); }

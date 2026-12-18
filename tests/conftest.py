@@ -65,6 +65,7 @@ class FakeUpstream:
         self.ollama_loaded: list[str] = []
         self.govee_calls: list = []
         self.bot_calls = []
+        self.hyperliquid: dict = {}  # tipo da consulta -> resposta; vazio = conta sem nada
 
     bot_calls: list
 
@@ -106,6 +107,11 @@ class FakeUpstream:
             return httpx.Response(503)
         if host == "127.0.0.1" and request.url.port == 8787:
             return self.bot(request)
+        if host == "api.hyperliquid.xyz":
+            kind = json.loads(request.content)["type"]
+            empty = {"clearinghouseState": {"marginSummary": {"accountValue": "0.0"}, "assetPositions": []},
+                     "spotClearinghouseState": {"balances": []}, "userAbstraction": "default"}
+            return httpx.Response(200, json=self.hyperliquid.get(kind, empty.get(kind)))
         if host == "economia.awesomeapi.com.br":
             return httpx.Response(200, json={"USDBRL": {"bid": "5.4321", "ask": "5.4400", "high": "5.5",
                                                         "low": "5.4", "pctChange": "-0.35"}})

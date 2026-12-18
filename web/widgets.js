@@ -199,6 +199,7 @@ async function loadWallet() {
     }
     const itens = p.itens.filter((i) => !i.oculto).sort((a, b) => (b.valor_usd || 0) - (a.valor_usd || 0));
     const aave = (p.aave || []).filter((a) => !a.oculto), pools = (p.pools || []).filter((x) => !x.oculto);
+    const trades = (p.trades || []).filter((t) => !t.oculto);
     countUp($("w-wallet-total"), p.patrimonio_usd ?? p.total_usd ?? 0);
     $("w-wallet-brl").textContent = p.patrimonio_brl ? brl(p.patrimonio_brl) : "";
     const day = formatChange(p.var_24h_pct);
@@ -238,7 +239,20 @@ async function loadWallet() {
           <em class="range ${x.dentro ? "in" : "out"}">${x.dentro ? "● NA FAIXA" : "○ FORA DA FAIXA"}</em></div>
         <div class="df-row"><span>Vale <b>${usdTxt(x.usd)}</b></span><span>${esc(qtdTxt(x.qtd0))} ${esc(x.sym0)} + ${esc(qtdTxt(x.qtd1))} ${esc(x.sym1)}</span>
           ${x.taxas_usd ? `<span>Taxas <b class="up">${usdTxt(x.taxas_usd)}</b></span>` : ""}</div></div>`).join("");
-    box.innerHTML = `${tokens ? `<div class="tk-grid">${tokens}</div>` : ""}${aaveHtml}${poolHtml}
+    const num = (v, d = 2) => v == null ? "--" : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: d });
+    const tradeHtml = trades.map((t) => {
+      const pnl = formatChange(t.pnl_usd);
+      const pos = (t.posicoes || []).map((x) => {
+        const c = formatChange(x.pnl_usd);
+        return `<div class="df-row"><span><b class="${x.lado === "COMPRA" ? "up" : "down"}">${x.lado === "COMPRA" ? "▲ COMPRADO" : "▼ VENDIDO"}</b> ${esc(num(x.tamanho, 4))} ${esc(x.coin)}${x.alavancagem ? ` · ${esc(num(x.alavancagem, 0))}x` : ""}</span>
+          <span>Entrada <b>US$ ${esc(num(x.entrada, 6))}</b></span>
+          <span>Lucro <b class="${c.cls}">${x.pnl_usd >= 0 ? "+" : "−"}${usdTxt(Math.abs(x.pnl_usd || 0))}</b>${x.retorno_pct != null ? ` <small class="${c.cls}">${pctTxt(x.retorno_pct)}</small>` : ""}</span>
+          <span>Liquidação <b class="down">${x.liquidacao != null ? `US$ ${esc(num(x.liquidacao, 6))}` : "--"}</b></span></div>`;
+      }).join("") || `<div class="df-row"><span class="muted">Sem posição aberta</span></div>`;
+      return `<div class="df trade${flash("x" + t.chave, t.usd)}">
+        <div class="df-head"><b>TRADE</b><small>${esc(t.plataforma)}${t.endereco ? ` · ${esc(t.endereco)}` : ""}</small><em class="${pnl.cls}">conta ${usdTxt(t.usd)}</em></div>${pos}</div>`;
+    }).join("");
+    box.innerHTML = `${tokens ? `<div class="tk-grid">${tokens}</div>` : ""}${aaveHtml}${poolHtml}${tradeHtml}
       ${p.erros?.length ? `<p class="muted warn-line" title="${esc(p.erros.join(" · "))}">⚠ ${esc(p.erros[0])}${p.erros.length > 1 ? ` (+${p.erros.length - 1})` : ""}</p>` : ""}`
       || `<p class="muted">Nenhum saldo encontrado nos endereços.</p>`;
   } catch (e) { box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
@@ -362,6 +376,7 @@ function renderViewList(p) {
     ...p.itens.filter((i) => i.fonte === "endereço").map((i) => ({ k: i.chave, t: `${i.symbol}`, d: `${usdTxt(i.valor_usd)} · ${(i.redes || []).join(", ")}`, on: !(p.visao?.ocultos || []).includes(i.chave), small: i.oculto && !(p.visao?.ocultos || []).includes(i.chave) })),
     ...(p.aave || []).map((a) => ({ k: a.chave, t: `Aave · ${a.rede}`, d: `saúde ${a.saude ?? "sem dívida"}`, on: !a.oculto })),
     ...(p.pools || []).map((x) => ({ k: x.chave, t: `Pool ${x.sym0}/${x.sym1}`, d: `${x.rede} · ${usdTxt(x.usd)}`, on: !x.oculto })),
+    ...(p.trades || []).map((x) => ({ k: x.chave, t: `Trade · ${x.plataforma}`, d: `conta ${usdTxt(x.usd)}`, on: !x.oculto })),
   ];
   $("view-min").value = p.visao?.min_usd ?? 1;
   $("view-list").innerHTML = rows.map((r) => `<label class="view-item"><input type="checkbox" data-k="${esc(r.k)}" ${r.on ? "checked" : ""}>

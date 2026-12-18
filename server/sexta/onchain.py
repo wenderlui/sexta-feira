@@ -141,7 +141,7 @@ async def fetch_holdings(client: httpx.AsyncClient, addresses: list[dict]) -> di
     from . import defi  # evita import circular
 
     total: dict[str, dict] = {}
-    aave, pools, erros = [], [], []
+    aave, pools, trades, erros = [], [], [], []
 
     def add(sym: str, qtd: float, rede: str, preco: float | None = None, nome: str = "", categoria: str = "token"):
         t = total.setdefault(sym, {"symbol": sym, "qtd": 0.0, "redes": [], "preco_usd": None, "nome": nome, "categoria": categoria})
@@ -166,6 +166,7 @@ async def fetch_holdings(client: httpx.AsyncClient, addresses: list[dict]) -> di
             add(sym, r["qtd"], r["rede"], r.get("preco_usd"), r.get("nome", ""), r["categoria"])
         aave += [{**x, "endereco": quem} for x in scan["aave"]]
         pools += [{**x, "endereco": quem} for x in scan["pools"]]
+        trades += [{**x, "endereco": quem} for x in scan.get("trades", [])]
         erros += [f"{quem}: {e}" for e in scan["erros"]]
     itens = [{**t, "qtd": round(t["qtd"], 8)} for t in total.values()]
-    return {"itens": itens, "aave": aave, "pools": pools, "erros": erros}
+    return {"itens": itens, "aave": aave, "pools": pools, "trades": trades, "erros": erros}
