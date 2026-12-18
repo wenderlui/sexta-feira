@@ -32,13 +32,15 @@ async def fetch_usdbrl(client: httpx.AsyncClient, _settings=None) -> dict[str, A
         r.raise_for_status()
         q = r.json()["USDBRL"]
         bid, ask = _num(q.get("bid")), _num(q.get("ask"))
+        if not bid:
+            raise ValueError("cotação vazia")
         return {
             "pair": "USD/BRL", "price": bid, "buy": bid, "sell": ask,
             "high": _num(q.get("high")), "low": _num(q.get("low")),
             "change_24h": _num(q.get("pctChange")),
             "source": "AwesomeAPI", "updated_at": _now_iso(),
         }
-    except (httpx.HTTPError, KeyError, ValueError, TypeError):
+    except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
         r = await client.get(FRANKFURTER_URL, params={"base": "USD", "symbols": "BRL"}, timeout=10)
         r.raise_for_status()
         data = r.json()
@@ -62,6 +64,14 @@ def _thin(points: list, n: int = 84) -> list:
     return [points[int(i * step)] for i in range(n - 1)] + [points[-1]]
 
 
+def merge_chart(old: dict | None, new: dict) -> tuple[dict, bool]:
+    """Moeda que falhou agora continua com a linha de antes, se ela tiver menos de um dia."""
+    limit = (datetime.now(timezone.utc).timestamp() - 86400) * 1000
+    before = {s["symbol"]: s for s in (old or {}).get("series", []) if s["points"] and s["points"][-1][0] > limit}
+    series = [before.get(s["symbol"], s) if s.get("erro") else s for s in new["series"]]
+    return {**new, "series": series}, not any(s.get("erro") for s in new["series"])
+
+
 async def fetch_chart(client: httpx.AsyncClient, settings) -> dict[str, Any]:
     headers = {"x-cg-demo-api-key": settings.coingecko_api_key} if settings.coingecko_api_key else {}
     series, ok = [], False
@@ -71,7 +81,7 @@ async def fetch_chart(client: httpx.AsyncClient, settings) -> dict[str, Any]:
                                  headers=headers, timeout=15)
             r.raise_for_status()
             pts = [(int(t), float(p)) for t, p in r.json().get("prices", []) if p is not None]
-        except (httpx.HTTPError, ValueError, TypeError):
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
             series.append({"symbol": sym, "vs": vs, "points": [], "erro": True})
             continue
         if len(pts) < 2:

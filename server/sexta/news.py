@@ -106,6 +106,14 @@ async def translate_titles(client: httpx.AsyncClient, itens: list[dict], ollama:
             it.update(titulo=pt, original=orig, traduzido=True)
 
 
+def merge_news(old: dict | None, new: dict) -> tuple[dict, bool]:
+    """Região que falhou agora continua com as manchetes de antes (elas mostram a própria data)."""
+    before = {r["nome"]: r for r in (old or {}).get("regioes", []) if r.get("itens")}
+    regs = [{**r, "itens": before[r["nome"]]["itens"]} if r.get("erro") and r["nome"] in before else r
+            for r in new["regioes"]]
+    return {**new, "regioes": regs}, not any(r.get("erro") for r in new["regioes"])
+
+
 async def fetch_news(client: httpx.AsyncClient, regions: list[dict], ollama: tuple[str, str] | None = None) -> dict[str, Any]:
     out, ok = [], False
     for r in regions:

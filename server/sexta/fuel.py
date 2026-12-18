@@ -8,6 +8,7 @@ Tanque padrão: Hyundai Santa Fe 2022, 18,8 galões (71,2 L). Preço em US$/gal�
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -17,6 +18,14 @@ from zoneinfo import ZoneInfo
 from .store import DATA_DIR
 
 L_PER_GAL = 3.78541
+
+
+def _valid(row: Any) -> bool:
+    try:
+        datetime.fromisoformat(row["t"].replace("Z", "+00:00"))
+        return isinstance(row["fuel"], (int, float)) and isinstance(row.get("km"), (int, float, type(None)))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
 
 
 class FuelLog:
@@ -34,9 +43,11 @@ class FuelLog:
         rows = []
         for line in lines[-self.keep:]:
             try:
-                rows.append(json.loads(line))
+                row = json.loads(line)
             except ValueError:
                 continue
+            if _valid(row):
+                rows.append(row)
         return rows
 
     def record(self, car: dict) -> bool:
@@ -44,15 +55,23 @@ class FuelLog:
         t, fuel, km = car.get("atualizado"), car.get("combustivel"), car.get("hodometro_km")
         if not t or fuel is None:
             return False
-        row = {"t": t, "fuel": float(fuel), "km": float(km) if km is not None else None}
+        try:
+            row = {"t": t, "fuel": float(fuel), "km": float(km) if km is not None else None}
+        except (TypeError, ValueError):
+            return False
+        if not _valid(row):
+            return False
         with self._lock:
             if self.rows and self.rows[-1]["t"] == t:
                 return False
             self.rows.append(row)
             self.rows = self.rows[-self.keep:]
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(row) + "\n")
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                with open(self.path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(row) + "\n")
+            except OSError as exc:  # disco cheio ou arquivo preso: o quadro do carro continua
+                logging.getLogger("sexta").warning("Leitura do carro não foi gravada: %s", exc)
         return True
 
 

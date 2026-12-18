@@ -290,12 +290,12 @@ def create_app(
         response.headers["Permissions-Policy"] = "camera=(self), microphone=(self), geolocation=()"
         return response
 
-    async def _serve(key: str, ttl: int, fetch):
+    async def _serve(key: str, ttl: int, fetch, merge=None):
         try:
             value, cached = await cache.get_or_fetch(
-                key, ttl, lambda: fetch(state["client"], settings)
+                key, ttl, lambda: fetch(state["client"], settings), merge
             )
-        except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
+        except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError, IndexError) as exc:
             raise HTTPException(status_code=502, detail=f"Falha ao buscar {key}: {exc}")
         return {**value, "cached": cached}
 
@@ -721,7 +721,10 @@ def create_app(
             r = await bot.json(f"/carro/{acao}?c={c}", method="POST", timeout=90)
         except BotError as exc:
             raise HTTPException(status_code=502, detail=str(exc))
-        _forget("car")
+        finally:
+            _forget("car")
+        if not r.get("ok"):  # sem confirmação, não diz que deu certo
+            raise HTTPException(status_code=502, detail="O bot não confirmou o comando. Confira o carro antes de tentar de novo.")
         return r
 
     @app.get("/api/car/fuel")
@@ -733,18 +736,12 @@ def create_app(
 
     @app.get("/api/news")
     async def news_route():
-        data = await _serve("news", settings.news_ttl, lambda c, _s: news_mod.fetch_news(c, regions, (settings.ollama_url, settings.chat_model)))
-        if not data.get("cached") and any(r.get("erro") for r in data.get("regioes", [])):
-            # uma região falhou: tenta de novo em 5 min, em vez de esperar o intervalo inteiro
-            entry = cache._data.get("news")
-            if entry:
-                cache._data["news"] = (cache._clock() - settings.news_ttl + 300, entry[1])
-        return data
+        return await _serve("news", settings.news_ttl, lambda c, _s: news_mod.fetch_news(c, regions, (settings.ollama_url, settings.chat_model)), news_mod.merge_news)
 
     # ---------------- Gráfico de 7 dias e carteira ----------------
     @app.get("/api/chart")
     async def chart():
-        return await _serve("chart", settings.chart_ttl, market.fetch_chart)
+        return await _serve("chart", settings.chart_ttl, market.fetch_chart, market.merge_chart)
 
     def _wallet() -> list[dict]:
         return list(store.prefs.get("carteira") or [])

@@ -41,10 +41,20 @@ class Bot:
         return r
 
     async def json(self, path: str, method: str = "GET", timeout: float = 20) -> dict[str, Any]:
-        return (await self._req(method, path, timeout)).json()
+        r = await self._req(method, path, timeout)
+        try:
+            data = r.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):  # outro programa na porta, resposta cortada etc.
+            raise BotError("o bot mandou uma resposta que não entendi")
+        return data
 
     async def image(self, path: str, method: str = "GET", timeout: float = 20) -> bytes:
-        return (await self._req(method, path, timeout)).content
+        data = (await self._req(method, path, timeout)).content
+        if not data.startswith(b"\xff\xd8"):  # começo de todo JPEG
+            raise BotError("o bot não mandou uma foto")
+        return data
 
     async def check(self) -> str:
         s = await self.json("/saude")

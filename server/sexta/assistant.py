@@ -365,7 +365,7 @@ class Assistant:
             r = await self.client.get(f"{self.s.ollama_url}/api/ps", timeout=3)
             r.raise_for_status()
             return [m["name"] for m in r.json().get("models", [])]
-        except (httpx.HTTPError, KeyError, ValueError):
+        except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
             return []
 
     async def status(self) -> dict[str, Any]:
@@ -376,6 +376,6 @@ class Assistant:
             return {"online": True, "models": models,
                     "chat_model_ready": any(m.startswith(self.s.chat_model) for m in models),
                     "vision_model_ready": any(m.startswith(self.s.vision_model) for m in models)}
-        except (httpx.HTTPError, KeyError, ValueError):
+        except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
             return {"online": False, "models": [], "chat_model_ready": False,
                     "vision_model_ready": False}

@@ -70,7 +70,9 @@ async def fetch_weather(client: httpx.AsyncClient, s: Settings) -> dict[str, Any
     r = await client.get(OPEN_METEO_URL, params=params, timeout=10)
     r.raise_for_status()
     data = r.json()
-    cur = data.get("current", {})
+    cur = data.get("current") or {}
+    if cur.get("temperature_2m") is None:
+        raise ValueError("clima sem dados")
     desc, icon = describe_weather(cur.get("weather_code"))
     daily = data.get("daily", {})
     days = []
@@ -143,6 +145,8 @@ async def fetch_crypto(client: httpx.AsyncClient, s: Settings) -> dict[str, Any]
             }
         )
     tether = data.get("tether") or {}
+    if not any(c["usd"] for c in coins):
+        raise ValueError("sem preços")
     return {
         "coins": coins,
         "usdt_brl": tether.get("brl"),
