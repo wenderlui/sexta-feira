@@ -67,3 +67,22 @@ def test_esconder_tira_do_total(client, upstream):
     p2 = client.get("/api/portfolio").json()
     assert p2["trades"][0]["oculto"]
     assert p2["patrimonio_usd"] == pytest.approx(p["patrimonio_usd"] - 442.19, abs=0.01)
+
+
+@pytest.mark.parametrize("resposta", [429, "modoNovo"])
+def test_modo_da_conta_incerto_nao_soma_em_dobro(client, upstream, sem_trade, monkeypatch, resposta):
+    """Se não der para saber se a conta é unificada, não chuta: avisa que o patrimônio está sem o trade."""
+    import httpx
+    client.app.state.cache._data.clear()
+    upstream.hyperliquid = {"clearinghouseState": PERP, "spotClearinghouseState": SPOT, "userAbstraction": resposta}
+    orig = upstream.handler
+
+    def handler(request):
+        if request.url.host == "api.hyperliquid.xyz" and resposta == 429 and b"userAbstraction" in request.content:
+            return httpx.Response(429)
+        return orig(request)
+    monkeypatch.setattr(upstream, "handler", handler)
+    p = _ler(client)
+    assert p["trades"] == []
+    assert p["patrimonio_usd"] == pytest.approx(sem_trade, abs=0.01)
+    assert any("Hyperliquid" in e and "patrimônio sem a conta de trade" in e for e in p["erros"])

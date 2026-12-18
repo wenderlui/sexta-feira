@@ -251,13 +251,16 @@ async def hyperliquid(client: httpx.AsyncClient, address: str) -> dict | None:
     spot = await info("spotClearinghouseState")
     spot_usd = sum(_f(b.get("total")) or 0 for b in ((spot or {}).get("balances") or [])
                    if norm(str(b.get("coin", ""))) in STABLE)
-    try:
-        modo = await info("userAbstraction")
-    except (httpx.HTTPError, ValueError):
-        modo = None
+    # sem saber o modo da conta, não soma: um palpite errado conta a margem duas vezes (o erro sobe e vira aviso)
+    modo = await info("userAbstraction")
     perp_usd = _f((perp.get("marginSummary") or {}).get("accountValue")) or 0.0
     # conta unificada: o USDC do spot já é a margem e já inclui o lucro aberto; somar o perp seria contar duas vezes
-    unificada = modo == "unifiedAccount"
+    if modo in ("unifiedAccount", "portfolioMargin"):
+        unificada = True
+    elif modo in ("default", "disabled"):
+        unificada = False
+    else:
+        raise ValueError(f"modo de conta desconhecido: {str(modo)[:40]}")
     total = spot_usd if unificada else perp_usd + spot_usd
     if not total and not posicoes:
         return None
@@ -309,5 +312,5 @@ async def scan_evm(client: httpx.AsyncClient, address: str) -> dict[str, Any]:
         if hl:
             trades.append({"plataforma": "Hyperliquid", **hl})
     except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
-        erros.append(f"Trade (Hyperliquid): {exc.__class__.__name__}")
+        erros.append(f"Trade (Hyperliquid) indisponível ({exc.__class__.__name__}): patrimônio sem a conta de trade")
     return {"tokens": tokens, "aave": aave, "pools": pools, "trades": trades, "erros": erros}
