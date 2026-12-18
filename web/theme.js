@@ -8,18 +8,19 @@
     { id: "forja", nome: "Forja", desc: "Dourado e vermelho", cor: "#ffbf47", cor2: "#ff5a4a" },
     { id: "nebula", nome: "Nébula", desc: "Violeta e rosa", cor: "#b583ff", cor2: "#ff7ad9" },
     { id: "artico", nome: "Ártico", desc: "Branco gelo", cor: "#cfe8ff", cor2: "#6ee7ff" },
+    { id: "escuro", nome: "Escuro", desc: "Cinza e azul, como o modo escuro do Windows", cor: "#202020", cor2: "#4cc2ff" },
     { id: "claro", nome: "Claro", desc: "Fundo claro, fácil de ler", cor: "#f4f7fb", cor2: "#0a6fd6" },
-    { id: "auto", nome: "Automático", desc: "Segue o Windows/iPad: claro de dia, escuro à noite", cor: "#f4f7fb", cor2: "#0a1622" },
+    { id: "auto", nome: "Automático", desc: "Segue o Windows/iPad: Claro ou Escuro", cor: "#f4f7fb", cor2: "#202020" },
   ];
   const lightMq = window.matchMedia("(prefers-color-scheme: light)");
   function current() { try { return localStorage.getItem(KEY) || "reator"; } catch { return "reator"; } }
   // "auto" vira Claro ou Reator conforme o tema do sistema (Windows, iPad)
-  const resolve = (id) => (id === "auto" ? (lightMq.matches ? "claro" : "reator") : id);
+  const resolve = (id) => (id === "auto" ? (lightMq.matches ? "claro" : "escuro") : id);
   function apply(id) {
     if (!THEMES.some((t) => t.id === id)) id = "reator";
     document.documentElement.dataset.theme = resolve(id);
     document.documentElement.dataset.themeChoice = id;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", resolve(id) === "claro" ? "#eef3f8" : "#02060d");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", ({ claro: "#eef3f8", escuro: "#1c1c1c" })[resolve(id)] || "#02060d");
     try { localStorage.setItem(KEY, id); } catch { /* ok */ }
     window.dispatchEvent(new CustomEvent("sexta:theme", { detail: id }));
     const box = document.getElementById("themes");

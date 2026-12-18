@@ -1108,3 +1108,39 @@ html[data-theme="claro"] .w-tempo[data-sky^="lua"] .w-sky i { background: rgba(1
 /* legenda e selos das câmeras ficam sempre claros sobre a foto, em qualquer tema */
 .cam figcaption, .cam .badge { color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
 html[data-theme="claro"] .cam .snap { background: rgba(0, 0, 0, 0.45); color: #fff; }
+
+/* ======================================================================
+   Tema Escuro (modo escuro do Windows: cinza neutro e azul, sem brilho)
+   ====================================================================== */
+html[data-theme="escuro"] {
+  --bg: #1c1c1c; --text: #f3f3f3; --muted: #a8a8a8;
+  --cyan: #4cc2ff; --cyan-soft: #99dbff; --amber: #f7b955;
+  --accent-rgb: 76, 194, 255; --accent-soft-rgb: 255, 255, 255; --bg-glow: 40, 40, 40;
+  --line: rgba(255, 255, 255, 0.09); --line-strong: rgba(76, 194, 255, 0.5);
+  --up: #6ccb5f; --down: #ff99a4; --live: #ff6b7a;
+  --glass: #2b2b2b; --glass-strong: #2b2b2b; --glass-edge: rgba(255, 255, 255, 0.08); --glass-shine: transparent;
+}
+html[data-theme="escuro"] .scanlines, html[data-theme="escuro"] #bg { display: none; }
+html[data-theme="escuro"] body::before { display: none; }
+html[data-theme="escuro"] body { background: var(--bg); }
+html[data-theme="escuro"] .panel { background: #2b2b2b; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-theme="escuro"] .panel::before { display: none; }
+html[data-theme="escuro"] .widgets .panel::after { filter: none; --c: rgba(76, 194, 255, 0.45); }
+html[data-theme="escuro"] .widgets .panel h2::before { display: none; }
+html[data-theme="escuro"] .widgets .panel h2::after { background: rgba(255, 255, 255, 0.08); }
+html[data-theme="escuro"] .w-now .temp, html[data-theme="escuro"] .w-fx-val b, html[data-theme="escuro"] .w-car-duo b,
+html[data-theme="escuro"] .brand-name, html[data-theme="escuro"] #clock-time { text-shadow: none; color: var(--text); }
+html[data-theme="escuro"] .w-days li, html[data-theme="escuro"] .w-fx-item, html[data-theme="escuro"] .w-car-duo > div,
+html[data-theme="escuro"] .chip, html[data-theme="escuro"] .theme-opt { background: #323232; }
+html[data-theme="escuro"] .w-fx-item::before { box-shadow: none; }
+html[data-theme="escuro"] .qb { background: #2b2b2b; border-color: rgba(255, 255, 255, 0.1); color: var(--text); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+html[data-theme="escuro"] .gear::before { display: none; }
+html[data-theme="escuro"] .qbar .pager { background: #262626; }
+html[data-theme="escuro"] .qbar .pager .qb[aria-pressed="true"] { background: rgba(76, 194, 255, 0.18); box-shadow: none; }
+html[data-theme="escuro"] .w-car-cmds button, html[data-theme="escuro"] .w-ai { background: #323232; border-color: rgba(255, 255, 255, 0.1); box-shadow: none; }
+html[data-theme="escuro"] .w-car-state .lock.off { box-shadow: none; }
+html[data-theme="escuro"] .w-tip, html[data-theme="escuro"] .assist-pop { background: #2b2b2b; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5); }
+html[data-theme="escuro"] .modal-card { background: #202020; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6); }
+html[data-theme="escuro"] .field input, html[data-theme="escuro"] .field select, html[data-theme="escuro"] .wallet-edit input,
+html[data-theme="escuro"] .wallet-edit select { background: #2d2d2d; }
+html[data-theme="escuro"] .btn.primary { color: #111; }
