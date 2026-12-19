@@ -813,7 +813,7 @@ def create_app(
         if not addrs:
             return {"itens": [], "erros": []}
         value, _ = await cache.get_or_fetch(
-            "onchain", settings.wallet_ttl, lambda: onchain.fetch_holdings(state["client"], addrs))
+            "onchain", settings.wallet_ttl, lambda: onchain.fetch_holdings(state["client"], addrs), onchain.merge_holdings)
         return value
 
     @app.get("/api/portfolio")
@@ -883,8 +883,12 @@ def create_app(
         defi_total += sum(t["usd"] for t in trades if not t["oculto"])
         visible_tokens = sum(i["valor_usd"] or 0 for i in out["itens"] if not i["oculto"])
         patrimonio = round(visible_tokens + defi_total, 2)
-        return {**out, "aave": aave, "pools": pools, "trades": trades, "patrimonio_usd": patrimonio,
-                "patrimonio_brl": round(patrimonio * usd, 2) if usd else None, "visao": view,
+        # leitura falhou e não há uma boa recente: mostra "--" em vez de um total errado (ex.: US$ 0)
+        incompleto = bool(chain.get("falhou"))
+        if incompleto:
+            patrimonio = None
+        return {**out, "aave": aave, "pools": pools, "trades": trades, "patrimonio_usd": patrimonio, "incompleto": incompleto,
+                "patrimonio_brl": round(patrimonio * usd, 2) if usd and patrimonio is not None else None, "visao": view,
                 "configured": bool(entries or _addresses()), "enderecos": len(_addresses()),
                 "erros": chain["erros"], "precos_medios": precos}
 

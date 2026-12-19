@@ -85,9 +85,11 @@ def parse_bing(xml_text: str, limit: int = 10) -> list[dict[str, Any]]:
         for child in it:
             tag = child.tag.rsplit("}", 1)[-1].lower()
             if tag == "image" and (child.text or "").startswith("http"):
-                img = child.text.strip()
+                # o Bing manda http://, que o iPad bloqueia numa página https
+                img = re.sub(r"^http://", "https://", child.text.strip())
             elif tag == "source":
                 src = (child.text or "").strip()
+        desc = re.sub(r"<[^>]+>", " ", it.findtext("description") or "")
         if img and "bing.com/th" in img and "&w=" not in img:
             img += "&w=240&h=160&c=7"
         date = None
@@ -96,9 +98,20 @@ def parse_bing(xml_text: str, limit: int = 10) -> list[dict[str, Any]]:
         except (TypeError, ValueError):
             pass
         if title and real.startswith(("http://", "https://")):
-            out.append({"titulo": title, "fonte": src or _domain(real), "link": real, "data": date,
+            out.append({"titulo": title, "fonte": src or _domain(real), "link": real, "data": date, "resumo": desc[:300],
                         "site": _domain(real), "imagem": img if img and img.startswith("https://") else None})
     return out[:limit]
+
+
+def _plain(t: str) -> str:
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", t.lower()) if unicodedata.category(c) != "Mn")
+
+
+def about(item: dict, place: str) -> bool:
+    """A notícia cita a cidade no título ou no resumo? (o Bing traz muita coisa só parecida)"""
+    city = _plain(place.split(",")[0]).strip()
+    return not city or city in _plain(item.get("titulo", "") + " " + item.get("resumo", ""))
 
 
 def merge_items(google: list[dict], bing: list[dict], limit: int = 6) -> list[dict]:
@@ -112,7 +125,7 @@ def merge_items(google: list[dict], bing: list[dict], limit: int = 6) -> list[di
         if k in seen:
             continue
         seen.add(k)
-        out.append({**i, "imagem": i.get("imagem") or imgs.get(k)})
+        out.append({k2: v for k2, v in {**i, "imagem": i.get("imagem") or imgs.get(k)}.items() if k2 != "resumo"})
     return out[:limit]
 
 
@@ -181,7 +194,7 @@ async def fetch_news(client: httpx.AsyncClient, regions: list[dict], ollama: tup
                 b = await client.get(BING_NEWS, params={"q": r["q"], "format": "rss", "setlang": loc["hl"],
                                                         "cc": loc["gl"], "qft": 'interval="8"'}, timeout=10)
                 b.raise_for_status()
-                itens = merge_items(itens, parse_bing(b.text))
+                itens = merge_items(itens, [x for x in parse_bing(b.text) if about(x, r["nome"])])
             except (httpx.HTTPError, ET.ParseError, ValueError):
                 pass
             if r["lang"] != "pt":

@@ -6,7 +6,7 @@ BING = ('<rss xmlns:News="https://www.bing.com/news/search?q=x&amp;format=rss"><
         '<item><title>Notícia nova de Lowell</title>'
         '<link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fd.com%2f9&amp;c=1</link>'
         '<pubDate>Thu, 17 Dec 2026 10:00:00 GMT</pubDate><News:Source>Jornal D</News:Source>'
-        '<News:Image>https://www.bing.com/th?id=OVFT.abc&amp;pid=News</News:Image></item>'
+        '<News:Image>http://www.bing.com/th?id=OVFT.abc&amp;pid=News</News:Image></item>'
         '<item><title>Notícia nova de Bebedouro - Jornal B</title><link>https://b.com/2</link>'
         '<pubDate>Wed, 16 Dec 2026 10:00:00 GMT</pubDate></item>'
         '<item><title>Foto falsa</title><link>https://e.com/1</link>'
@@ -65,3 +65,10 @@ def test_noticias_sem_bing_continuam(client, upstream):
     regs = client.get("/api/news").json()["regioes"]
     assert regs[0]["itens"] and not any(r.get("erro") for r in regs)
     assert all(i["imagem"] is None for i in regs[0]["itens"])
+
+
+def test_bing_so_entra_se_citar_a_cidade():
+    assert news.about({"titulo": "Câmara de Bebedouro aprova orçamento"}, "Bebedouro, SP")
+    assert news.about({"titulo": "Festival", "resumo": "em BEBEDOURO neste sábado"}, "Bebedouro, SP")
+    assert not news.about({"titulo": "Palmeiras vence clássico"}, "Bebedouro, SP")
+    assert news.about({"titulo": "Ribeirao Preto tem chuva"}, "Ribeirão Preto, SP")  # sem acento também

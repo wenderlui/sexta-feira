@@ -257,7 +257,8 @@ async function loadWallet() {
     const itens = p.itens.filter((i) => !i.oculto).sort((a, b) => (b.valor_usd || 0) - (a.valor_usd || 0));
     const aave = (p.aave || []).filter((a) => !a.oculto), pools = (p.pools || []).filter((x) => !x.oculto);
     const trades = (p.trades || []).filter((t) => !t.oculto);
-    countUp($("w-wallet-total"), p.patrimonio_usd ?? p.total_usd ?? 0);
+    if (p.incompleto) { $("w-wallet-total").textContent = "--"; delete $("w-wallet-total").dataset.v; }
+    else countUp($("w-wallet-total"), p.patrimonio_usd ?? p.total_usd ?? 0);
     $("w-wallet-brl").textContent = p.patrimonio_brl ? brl(p.patrimonio_brl) : "";
     const day = formatChange(p.var_24h_pct);
     const parts = [];

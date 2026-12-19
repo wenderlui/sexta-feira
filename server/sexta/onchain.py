@@ -9,6 +9,7 @@ Nada aqui assina ou move fundos: só o endereço público é usado.
 from __future__ import annotations
 
 import re
+import time
 from typing import Any
 
 import httpx
@@ -136,6 +137,20 @@ async def btc_balance(client: httpx.AsyncClient, address: str) -> list[dict]:
     raise ChainError(f"Bitcoin sem resposta: {last.__class__.__name__ if last else '?'}")
 
 
+KEEP_OLD = 3600  # segundos em que a última leitura boa ainda serve
+
+
+def merge_holdings(old: dict | None, new: dict) -> tuple[dict, bool]:
+    """Sem internet a leitura volta vazia ou pela metade: fica a última boa (até 1 h), com aviso, e tenta de novo logo."""
+    if not new.get("falhou") and not new.get("parcial"):
+        return new, True
+    if old and not old.get("falhou") and not old.get("parcial") and time.time() - old.get("lido_em", 0) < KEEP_OLD:
+        hora = time.strftime("%H:%M", time.localtime(old["lido_em"]))
+        aviso = f"Sem leitura nova da carteira: valores das {hora}"
+        return {**old, "erros": [aviso] + [e for e in old["erros"] if not e.startswith("Sem leitura nova")]}, False
+    return new, False
+
+
 async def fetch_holdings(client: httpx.AsyncClient, addresses: list[dict]) -> dict[str, Any]:
     """Tudo dos endereços: tokens somados por moeda, Aave e pools. Um endereço com erro não derruba os outros."""
     from . import defi  # evita import circular
@@ -169,4 +184,9 @@ async def fetch_holdings(client: httpx.AsyncClient, addresses: list[dict]) -> di
         trades += [{**x, "endereco": quem} for x in scan.get("trades", [])]
         erros += [f"{quem}: {e}" for e in scan["erros"]]
     itens = [{**t, "qtd": round(t["qtd"], 8)} for t in total.values()]
-    return {"itens": itens, "aave": aave, "pools": pools, "trades": trades, "erros": erros}
+    # a lista do Blockscout falhar não conta: os tokens conhecidos, a Aave e as pools vêm direto da rede
+    # rede fora do ar: o total sairia errado. Só o trade fora: o total sai sem ele, com aviso (parcial)
+    falhou = any("sem resposta" in e for e in erros)
+    parcial = any("Trade (Hyperliquid)" in e for e in erros)
+    return {"itens": itens, "aave": aave, "pools": pools, "trades": trades, "erros": erros,
+            "falhou": falhou, "parcial": parcial, "lido_em": time.time()}

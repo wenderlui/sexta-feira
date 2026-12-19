@@ -1233,6 +1233,9 @@ body.editando .w-edit { display: flex; position: absolute; z-index: 6; top: 8px;
 .w-edit button { min-width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--glass-edge); background: rgba(255,255,255,0.06);
   color: var(--text); font-size: 1rem; line-height: 1; cursor: pointer; touch-action: none; }
 .w-edit .we-drag { cursor: grab; font-size: 1.2rem; }
+/* widget estreito: a barra quebra em duas linhas em vez de cortar o botão de arrastar */
+body.editando .w-edit { max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: flex-end; }
+body.editando .widgets { overflow-x: hidden; }
 .w-edit .we-size { display: inline-flex; align-items: center; gap: 3px; }
 .w-edit .we-size b { min-width: 38px; text-align: center; font-family: var(--head); font-size: 0.7rem; color: var(--cyan-soft); }
 body.editando .widgets > [data-w] { outline: 2px dashed rgba(var(--accent-rgb), 0.55); outline-offset: -2px; }
@@ -1321,6 +1324,13 @@ html[data-theme="claro"] .w-opts { background: #f7f9fc; }
 .w-tv[hidden] { display: none; }
 .w-tv .tradingview-widget-container__widget, .w-tv iframe { width: 100% !important; height: 100% !important; border: 0; }
 .w-cripto:has(.w-tv:not([hidden])) .w-chart-row { grid-template-columns: 1fr; }
+/* o script do TradingView põe o gráfico depois da caixa vazia, que o empurrava para fora da área visível */
+.w-tv .tradingview-widget-container__widget:empty { display: none; }
+.w-cripto .w-legend[hidden] { display: none; }
+/* com o gráfico maior, rola o widget inteiro: as moedas não somem */
+.w-cripto:has(.w-tv:not([hidden])) { overflow-y: auto; }
+.w-cripto:has(.w-tv:not([hidden])) .w-wallet { flex: 0 0 auto; overflow: visible; }
+.w-cripto:is([data-size^="3x"], [data-size^="4x"], [data-size^="5x"]) .w-hero-day { flex: 1 1 100%; order: 1; }
 .w-cripto:has(.w-tv:not([hidden]))[data-s-grafico="pequeno"] .w-chart-wrap { height: 150px; }
 .w-cripto:has(.w-tv:not([hidden]))[data-s-grafico="normal"] .w-chart-wrap { height: 240px; }
 .w-cripto:has(.w-tv:not([hidden]))[data-s-grafico="grande"] .w-chart-wrap { min-height: 300px; }

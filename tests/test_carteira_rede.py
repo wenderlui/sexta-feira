@@ -52,3 +52,29 @@ def test_aave_mostra_as_moedas_sem_o_blockscout(client, upstream, rede):
     assert [(x["symbol"], x["qtd"]) for x in aave["depositos"]] == [("ETH", 0.5)]
     assert aave["depositos"][0]["usd"] > 0
     assert [(x["symbol"], x["qtd"], x["usd"]) for x in aave["dividas"]] == [("USDC", 400.0, 400.0)]
+
+
+CAIU = {"eth.blockscout.com", "polygon.blockscout.com", "ethereum-rpc.publicnode.com", "eth.llamarpc.com", "1rpc.io",
+        "polygon-bor-rpc.publicnode.com", "polygon-rpc.com", "api.hyperliquid.xyz", "polygon.llamarpc.com"}
+
+
+def test_queda_de_internet_nao_zera_a_carteira(client, upstream, monkeypatch):
+    """A leitura que falhou não substitui a boa, e não fica guardada os 10 minutos inteiros."""
+    cache, agora = client.app.state.cache, [1000.0]
+    monkeypatch.setattr(cache, "_clock", lambda: agora[0])
+    bom = _ler(client)["patrimonio_usd"]
+    assert bom > 600
+    upstream.fail.update(CAIU)
+    agora[0] += 700
+    p = client.get("/api/portfolio").json()
+    assert p["patrimonio_usd"] == pytest.approx(bom, rel=0.01) and not p["incompleto"]
+    assert p["erros"][0].startswith("Sem leitura nova da carteira")
+    upstream.fail.difference_update(CAIU)
+    agora[0] += 130  # 2 minutos depois já leu de novo
+    assert not any("Sem leitura nova" in e for e in client.get("/api/portfolio").json()["erros"])
+
+
+def test_queda_sem_leitura_anterior_mostra_traco(client, upstream):
+    upstream.fail.update(CAIU)
+    p = _ler(client)
+    assert p["incompleto"] and p["patrimonio_usd"] is None and p["patrimonio_brl"] is None

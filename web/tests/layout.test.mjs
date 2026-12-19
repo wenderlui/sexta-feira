@@ -18,11 +18,12 @@ test("layout salvo: ordem fica, tamanho inválido volta, widget novo entra no fi
   assert.equal(l.opts.news.qtd, 4); // opção nova vem do padrão
 });
 
-test("aumentar e diminuir param nas pontas", () => {
+test("mais largo e mais estreito mantêm a altura e param nas pontas", () => {
   assert.deepEqual(stepSize(3, 1, -1), SIZES[0]);
   assert.deepEqual(stepSize(12, 2, 1), [12, 2]);
   assert.deepEqual(stepSize(4, 1, 1), [5, 1]);
-  assert.deepEqual(stepSize(6, 1, 1), [4, 2]);
+  assert.deepEqual(stepSize(6, 1, 1), [8, 1]); // nunca fica mais estreito ao tocar +
+  assert.deepEqual(stepSize(6, 2, -1), [5, 2]);
 });
 
 test("mover antes e depois de outro widget", () => {

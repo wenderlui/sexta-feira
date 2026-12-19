@@ -5,8 +5,9 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 export const NAMES = { tempo: "Tempo · Dólar", carro: "Carro", news: "Notícias", cripto: "Carteira cripto", cams: "Câmeras" };
-// tamanhos numa grade de 12 colunas e linhas de meia tela (do menor para o maior)
-export const SIZES = [[3, 1], [4, 1], [5, 1], [6, 1], [4, 2], [8, 1], [6, 2], [12, 1], [8, 2], [12, 2]];
+// tamanhos numa grade de 12 colunas e linhas de meia tela: − e + mudam a largura, ↕ a altura
+export const WIDTHS = [3, 4, 5, 6, 8, 12];
+export const SIZES = [1, 2].flatMap((h) => WIDTHS.map((w) => [w, h]));
 export const DEFAULT = {
   list: [
     { id: "tempo", w: 4, h: 1 }, { id: "carro", w: 3, h: 1 }, { id: "news", w: 5, h: 1 },
@@ -51,11 +52,10 @@ export function normalize(saved) {
   return out;
 }
 
-/** Próximo tamanho (dir = +1 maior, -1 menor). */
+/** Mais largo (dir = +1) ou mais estreito (-1), na mesma altura. */
 export function stepSize(w, h, dir) {
-  const i = SIZES.findIndex(([a, b]) => a === w && b === h);
-  const j = Math.max(0, Math.min(SIZES.length - 1, (i < 0 ? 1 : i) + dir));
-  return SIZES[j];
+  const i = WIDTHS.indexOf(w);
+  return [WIDTHS[Math.max(0, Math.min(WIDTHS.length - 1, (i < 0 ? 1 : i) + dir))], h === 2 ? 2 : 1];
 }
 
 /** Move o widget `id` para antes (ou depois) de `target`. */
@@ -121,7 +121,8 @@ function toolbar(id) {
   bar.innerHTML = `<button type="button" class="we-drag" data-we="arrastar" aria-label="Arrastar ${esc(NAMES[id])}" title="Arraste para mudar de lugar">⠿</button>
     <button type="button" data-we="antes" aria-label="Mover para trás">◀</button>
     <button type="button" data-we="depois" aria-label="Mover para frente">▶</button>
-    <span class="we-size"><button type="button" data-we="menor" aria-label="Diminuir">−</button><b></b><button type="button" data-we="maior" aria-label="Aumentar">+</button></span>
+    <span class="we-size"><button type="button" data-we="menor" aria-label="Mais estreito">−</button><b></b><button type="button" data-we="maior" aria-label="Mais largo">+</button></span>
+    <button type="button" data-we="alto" aria-label="Mais alto ou mais baixo" title="Altura: meia tela ou tela inteira">↕</button>
     <button type="button" data-we="olho" aria-label="Mostrar ou esconder">👁</button>
     ${["cripto", "news", "tempo"].includes(id) ? '<button type="button" data-we="opcoes" aria-label="Opções do widget">⚙</button>' : ""}`;
   return bar;
@@ -149,6 +150,7 @@ function setup() {
     if (act === "antes" && i > 0) state.list = moveTo(state.list, id, state.list[i - 1].id);
     else if (act === "depois" && i < state.list.length - 1) state.list = moveTo(state.list, id, state.list[i + 1].id, true);
     else if (act === "menor" || act === "maior") [it.w, it.h] = stepSize(it.w, it.h, act === "maior" ? 1 : -1);
+    else if (act === "alto") it.h = it.h === 2 ? 1 : 2;
     else if (act === "olho") it.oculto = !it.oculto;
     else if (act === "opcoes") return openOptions(id);
     else return;
