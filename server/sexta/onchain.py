@@ -8,6 +8,7 @@ Nada aqui assina ou move fundos: só o endereço público é usado.
 """
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 from typing import Any
@@ -79,11 +80,18 @@ def clean_address(raw: dict) -> dict:
     return out
 
 
+RPC_RETRIES = 2
+RPC_PAUSE = 1.0  # segundos, cresce a cada tentativa
+
+
 async def _rpc_batch(client: httpx.AsyncClient, urls: list[str], calls: list[dict]) -> list[Any]:
     body = [{"jsonrpc": "2.0", "id": i, **c} for i, c in enumerate(calls)]
     last: Exception | None = None
-    for url in urls:
+    # o primeiro às vezes recusa uma consulta e aceita logo depois: tenta de novo antes de desistir
+    for n, url in enumerate([*urls, *urls[:1] * RPC_RETRIES]):
         try:
+            if n >= len(urls):
+                await asyncio.sleep(RPC_PAUSE * (n - len(urls) + 1))
             r = await client.post(url, json=body, timeout=15)
             r.raise_for_status()
             data = r.json()

@@ -188,7 +188,7 @@ async def fetch_news(client: httpx.AsyncClient, regions: list[dict], ollama: tup
         try:
             resp = await client.get(GOOGLE_NEWS, params=params, timeout=12)
             resp.raise_for_status()
-            itens = parse_rss(resp.text)
+            itens = parse_rss(resp.text, limit=12)
             try:  # fotos: o Bing é um extra; se falhar, as manchetes do Google seguem sem foto
                 loc = LOCALES[r["lang"]]
                 b = await client.get(BING_NEWS, params={"q": r["q"], "format": "rss", "setlang": loc["hl"],
@@ -197,6 +197,9 @@ async def fetch_news(client: httpx.AsyncClient, regions: list[dict], ollama: tup
                 itens = merge_items(itens, [x for x in parse_bing(b.text) if about(x, r["nome"])])
             except (httpx.HTTPError, ET.ParseError, ValueError):
                 pass
+            # só o que cita a cidade (o Google também traz coisa só parecida); se sobrar pouco, fica tudo
+            certos = [x for x in itens if about(x, r["nome"])]
+            itens = (certos if len(certos) >= 2 else itens)[:6]
             if r["lang"] != "pt":
                 await translate_titles(client, itens, ollama)
             out.append({"nome": r["nome"], "itens": itens})

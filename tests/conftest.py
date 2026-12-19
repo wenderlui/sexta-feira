@@ -354,3 +354,10 @@ def fake_blockscout(request, eth):
             {"token": tok("UNI-V3-POS", "Uniswap V3 Positions NFT-V1", 0, typ="ERC-721"), "value": "1", "token_id": "777"},
         ])
     return httpx.Response(200, json={"coin_balance": str(10**18 if eth else 100 * 10**18), "exchange_rate": "3500" if eth else "0.25"})
+
+
+@pytest.fixture(autouse=True)
+def _sem_pausa_no_rpc(monkeypatch):
+    """Nos testes, a segunda tentativa da rede não espera."""
+    from sexta import onchain
+    monkeypatch.setattr(onchain, "RPC_PAUSE", 0)

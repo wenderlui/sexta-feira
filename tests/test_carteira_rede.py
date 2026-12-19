@@ -78,3 +78,26 @@ def test_queda_sem_leitura_anterior_mostra_traco(client, upstream):
     upstream.fail.update(CAIU)
     p = _ler(client)
     assert p["incompleto"] and p["patrimonio_usd"] is None and p["patrimonio_brl"] is None
+
+
+def test_rpc_tenta_de_novo_quando_so_o_primeiro_funciona():
+    """Os reservas recusam tudo: uma falha de um instante no primeiro não pode derrubar a leitura."""
+    import asyncio
+    import httpx
+    from sexta import onchain
+    vistos = []
+
+    def responde(req):
+        vistos.append(req.url.host)
+        if req.url.host == "bom" and vistos.count("bom") > 1:
+            return httpx.Response(200, json=[{"jsonrpc": "2.0", "id": 0, "result": "0x1"}])
+        if req.url.host == "bom":
+            raise httpx.ReadTimeout("lento", request=req)
+        return httpx.Response(200, json={"error": "limite"})
+
+    async def vai():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(responde)) as c:
+            return await onchain._rpc_batch(c, ["https://bom", "https://reserva"], [{"method": "eth_blockNumber", "params": []}])
+
+    assert asyncio.run(vai()) == ["0x1"]
+    assert vistos == ["bom", "reserva", "bom"]
