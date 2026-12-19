@@ -194,7 +194,7 @@ async def fetch_news(client: httpx.AsyncClient, regions: list[dict], ollama: tup
                 b = await client.get(BING_NEWS, params={"q": r["q"], "format": "rss", "setlang": loc["hl"],
                                                         "cc": loc["gl"], "qft": 'interval="8"'}, timeout=10)
                 b.raise_for_status()
-                itens = merge_items(itens, [x for x in parse_bing(b.text) if about(x, r["nome"])])
+                itens = merge_items(itens, [x for x in parse_bing(b.text) if about(x, r["nome"])], limit=24)
             except (httpx.HTTPError, ET.ParseError, ValueError):
                 pass
             # só o que cita a cidade (o Google também traz coisa só parecida); se sobrar pouco, fica tudo
