@@ -51,6 +51,7 @@
         <button id="btn-talk" class="qb talk" aria-label="Segure para falar" title="Segure para falar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></button>
         <button id="btn-mute" class="qb toggle" aria-pressed="false" title="Sem voz: ela responde só por escrito" aria-label="Sem voz"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="slash" d="M16 9l5 6M21 9l-5 6"/></svg></button>
         <button id="btn-camera" class="qb toggle" aria-pressed="false" title="Câmera do iPad" aria-label="Câmera do iPad"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="12" height="10" rx="2"/><path d="m15 11 6-3v8l-6-3"/></svg></button>
+        <button id="btn-edit" class="qb toggle" aria-pressed="false" title="Organizar o painel" aria-label="Organizar o painel"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="4" rx="1.5"/><rect x="14" y="10" width="7" height="11" rx="1.5"/><rect x="3" y="13" width="7" height="8" rx="1.5"/></svg></button>
         <button id="btn-fullscreen" class="qb" title="Tela cheia" aria-label="Tela cheia"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         <button id="btn-settings" class="qb gear" aria-haspopup="dialog" aria-controls="settings" aria-label="Ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm8.6 4.9-1.9-.3a7 7 0 0 1-.7 1.7l1.1 1.6-1.6 1.6-1.6-1.1a7 7 0 0 1-1.7.7l-.3 1.9h-2.2l-.3-1.9a7 7 0 0 1-1.7-.7l-1.6 1.1-1.6-1.6 1.1-1.6a7 7 0 0 1-.7-1.7l-1.9-.3v-2.2l1.9-.3a7 7 0 0 1 .7-1.7L5.4 6.4 7 4.8l1.6 1.1a7 7 0 0 1 1.7-.7l.3-1.9h2.2l.3 1.9a7 7 0 0 1 1.7.7L16.4 4.8 18 6.4l-1.1 1.6a7 7 0 0 1 .7 1.7l1.9.3Z"/></svg></button>
       </nav>
@@ -59,8 +60,14 @@
 
   <p class="rotate-hint">A Sexta-feira foi feita para o iPad deitado. Gire para a horizontal.</p>
 
+  <div class="edit-bar" id="edit-bar" hidden role="region" aria-label="Organizar o painel">
+    <span>ORGANIZANDO: segure ⠿ e arraste, use − e + para o tamanho, 👁 para esconder e ⚙ para as opções.</span>
+    <button type="button" class="btn" id="edit-reset">RESTAURAR PADRÃO</button>
+    <button type="button" class="btn primary" id="edit-done">PRONTO</button>
+  </div>
+
   <main class="widgets" id="page-widgets" aria-label="Painel em widgets">
-    <section class="panel w-tempo" id="w-tempo" aria-labelledby="wt-title">
+    <section class="panel w-tempo" data-w="tempo" id="w-tempo" aria-labelledby="wt-title">
       <div class="w-sky" id="w-sky" aria-hidden="true"></div>
       <h2 id="wt-title"><span>TEMPO · DÓLAR</span> <em id="w-city"></em></h2>
       <div class="w-tempo-grid">
@@ -70,6 +77,7 @@
               <div id="w-desc" class="muted">Carregando…</div></div></div>
           <div id="w-extra" class="meta-row"></div>
           <ul id="w-days" class="w-days"></ul>
+          <div class="w-cities" id="w-cities" role="group" aria-label="Outras cidades"></div>
         </div>
         <div class="w-fx">
           <div class="w-fx-item small"><span class="fx-name">DÓLAR</span>
@@ -77,32 +85,33 @@
         </div>
       </div>
     </section>
-    <section class="panel w-carro" aria-labelledby="wc-title">
+    <section class="panel w-carro" data-w="carro" aria-labelledby="wc-title">
       <h2 id="wc-title"><span>CARRO</span> <em id="w-car-meta"></em></h2>
       <div id="w-car" class="w-car"><p class="muted">Carregando…</p></div>
     </section>
-    <section class="panel w-news" aria-labelledby="wn-title">
+    <section class="panel w-news" data-w="news" aria-labelledby="wn-title">
       <h2 id="wn-title"><span>NOTÍCIAS</span> <em id="w-news-meta"></em></h2>
       <div id="w-news" class="w-news-cols"><p class="muted">Carregando…</p></div>
     </section>
-    <section class="panel w-cripto" aria-labelledby="wk-title">
+    <section class="panel w-cripto" data-w="cripto" aria-labelledby="wk-title">
       <h2 id="wk-title"><span>CARTEIRA CRIPTO</span> <em id="w-chart-meta"></em></h2>
-      <div class="w-hero">
+      <div class="w-hero" data-sec="patrimonio">
         <div class="w-hero-val"><small>PATRIMÔNIO</small><b id="w-wallet-total" class="num">--</b><span id="w-wallet-brl"></span></div>
         <div class="w-hero-day" id="w-wallet-day"></div>
         <button type="button" class="w-ai" id="w-wallet-ai" title="A Sexta-feira lê a carteira e comenta">✦ ANALISAR</button>
       </div>
-      <div class="w-alloc" id="w-alloc" aria-hidden="true"></div>
-      <div class="w-chart-row">
+      <div class="w-alloc" id="w-alloc" aria-hidden="true" data-sec="alocacao"></div>
+      <div class="w-chart-row" data-sec="grafico">
         <div class="w-chart-wrap">
           <svg id="w-chart" class="w-chart" role="img" aria-label="Variação de BTC, ETH, POL e USDT/BRL em 7 dias"></svg>
           <div class="w-tip" id="w-tip" hidden></div>
+          <div class="w-tv" id="w-tv" hidden></div>
         </div>
         <div class="w-legend" id="w-legend"></div>
       </div>
       <div class="w-wallet" id="w-wallet"></div>
     </section>
-    <section class="panel w-cams" aria-labelledby="wcam-title">
+    <section class="panel w-cams" data-w="cams" aria-labelledby="wcam-title">
       <h2 id="wcam-title"><span>CÂMERAS</span> <em id="w-cams-meta"></em></h2>
       <div class="w-cams-grid" id="w-cams"></div>
     </section>
@@ -263,6 +272,9 @@
         <section id="tab-tela" role="tabpanel">
           <h3 class="set-h">TEMA</h3>
           <div class="themes" id="themes" role="radiogroup" aria-label="Tema do painel"></div>
+          <h3 class="set-h">PAINEL</h3>
+          <p class="muted">Mude os widgets de lugar e de tamanho, como no celular. Fica salvo neste aparelho.</p>
+          <button type="button" class="btn primary" id="btn-organizar">ORGANIZAR O PAINEL</button>
         </section>
         <section id="tab-casa" role="tabpanel" hidden>
           <p class="muted" id="casa-hint">Carregando aparelhos…</p>
@@ -359,6 +371,11 @@
   <script type="module" src="voice.js"></script>
   <script type="module" src="settings.js"></script>
   <script type="module" src="painel.js"></script>
+  <dialog class="w-opts" id="w-opts" aria-labelledby="w-opts-title">
+    <div class="modal-head"><h2 id="w-opts-title">OPÇÕES</h2><button type="button" id="w-opts-close" aria-label="Fechar opções">FECHAR</button></div>
+    <div class="w-opts-body" id="w-opts-body"></div>
+  </dialog>
+  <script type="module" src="layout.js"></script>
   <script type="module" src="widgets.js"></script>
 </body>
 </html>

@@ -65,6 +65,7 @@ class FakeUpstream:
         self.ollama_loaded: list[str] = []
         self.govee_calls: list = []
         self.bot_calls = []
+        self.bing_rss: str | None = None  # RSS do Bing Notícias (fotos); None = fora do ar
         self.hyperliquid: dict = {}  # tipo da consulta -> resposta; vazio = conta sem nada
 
     bot_calls: list
@@ -145,8 +146,15 @@ class FakeUpstream:
             return httpx.Response(200, json={"prices": [[1765000000000 + i * 3600000, base * (1 + i / 1000)] for i in range(169)]})
         if host == "api.frankfurter.dev":
             return httpx.Response(200, json={"base": "USD", "date": "2026-12-16", "rates": {"BRL": 5.41}})
+        if host == "geocoding-api.open-meteo.com":
+            return httpx.Response(200, json={"results": [
+                {"name": "Bebedouro", "admin1": "São Paulo", "country": "Brasil", "latitude": -20.949, "longitude": -48.479,
+                 "timezone": "America/Sao_Paulo"},
+                {"name": "Sem coordenada"}]})
         if host == "api.open-meteo.com":
             return httpx.Response(200, json=WEATHER)
+        if host == "www.bing.com" and self.bing_rss is not None:
+            return httpx.Response(200, text=self.bing_rss)
         if host == "api.coingecko.com":
             ids = request.url.params["ids"].split(",")
             return httpx.Response(200, json={k: v for k, v in CRYPTO.items() if k in ids})

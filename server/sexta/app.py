@@ -102,6 +102,20 @@ class WalletIn(BaseModel):
     precos: dict[str, float] | None = None  # preço médio (US$) das moedas que vêm dos endereços
 
 
+MAX_CITIES = 6
+
+
+class CityIn(BaseModel):
+    nome: str = Field(max_length=80)
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    tz: str | None = Field(default=None, max_length=60)
+
+
+class CitiesIn(BaseModel):
+    cidades: list[CityIn] = Field(max_length=20)
+
+
 class WalletViewIn(BaseModel):
     ocultos: list[str] = Field(default_factory=list, max_length=300)
     min_usd: float = Field(default=1.0, ge=0, le=1_000_000)
@@ -303,9 +317,54 @@ def create_app(
     async def health():
         return {"status": "ok"}
 
+    def _cities() -> list[dict]:
+        """Cidades do clima (AJUSTES); a primeira é a principal. Vazio = a do .env."""
+        return [c for c in (store.prefs.get("clima_cidades") or []) if isinstance(c, dict) and "lat" in c][:MAX_CITIES]
+
+    async def _weather_of(city: dict | None) -> dict:
+        key = "weather" if city is None else f"weather:{city['lat']},{city['lon']}"
+        return await _serve(key, settings.weather_ttl, lambda c, s: providers.fetch_weather(c, s, city))
+
     @app.get("/api/weather")
     async def weather():
-        return await _serve("weather", settings.weather_ttl, providers.fetch_weather)
+        cities = _cities()
+        return await _weather_of(cities[0] if cities else None)
+
+    @app.get("/api/weather/cidades")
+    async def weather_cities():
+        """Tempo de todas as cidades. Uma que falhar vem com erro, sem derrubar as outras."""
+        out = []
+        for city in _cities() or [None]:
+            try:
+                out.append(await _weather_of(city))
+            except HTTPException as exc:
+                out.append({"city": city["nome"] if city else settings.city_name, "erro": str(exc.detail)})
+        return {"cidades": out, "lista": _cities() or [{"nome": settings.city_name, "lat": settings.latitude,
+                                                         "lon": settings.longitude, "tz": settings.timezone, "padrao": True}]}
+
+    @app.get("/api/weather/buscar")
+    async def weather_search(q: str = ""):
+        q = q.strip()[:60]
+        if len(q) < 2:
+            raise HTTPException(status_code=400, detail="Digite pelo menos 2 letras do nome da cidade.")
+        try:
+            return {"resultados": await providers.geocode(state["client"], q)}
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
+            raise HTTPException(status_code=502, detail=f"Busca de cidade indisponível: {exc.__class__.__name__}")
+
+    @app.put("/api/weather/cidades")
+    async def weather_cities_save(body: CitiesIn):
+        seen, cities = set(), []
+        for c in body.cidades[:MAX_CITIES]:
+            key = (round(c.lat, 3), round(c.lon, 3))
+            if key in seen:
+                continue
+            seen.add(key)
+            cities.append({"nome": c.nome.strip()[:60] or "Cidade", "lat": round(c.lat, 4), "lon": round(c.lon, 4),
+                           "tz": (c.tz or "auto")[:40]})
+        store.set_prefs({"clima_cidades": cities})
+        _forget("weather")
+        return {"lista": cities}
 
     @app.get("/api/crypto")
     async def crypto():

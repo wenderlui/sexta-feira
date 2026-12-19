@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 GOOGLE_NEWS = "https://news.google.com/rss/search"
+BING_NEWS = "https://www.bing.com/news/search"  # RSS grátis, com foto da notícia
 DEFAULT_REGIONS = [
     {"nome": "Lowell, MA", "q": '"Lowell" Massachusetts', "lang": "en"},
     {"nome": "Bebedouro, SP", "q": "Bebedouro SP", "lang": "pt"},
@@ -50,8 +51,11 @@ def parse_rss(xml_text: str, limit: int = 6) -> list[dict[str, Any]]:
         except (TypeError, ValueError):
             pass
         link = (it.findtext("link") or "").strip()
+        src = it.find("source")
+        site = _domain(src.get("url") if src is not None else "")
         if title and link.startswith(("http://", "https://")):
-            items.append({"titulo": re.sub(r"\s+", " ", title), "fonte": source, "link": link, "data": date})
+            items.append({"titulo": re.sub(r"\s+", " ", title), "fonte": source, "link": link, "data": date,
+                          "site": site, "imagem": None})
     items.sort(key=lambda x: x["data"] or "", reverse=True)
     seen, out = set(), []
     for i in items:
@@ -59,6 +63,56 @@ def parse_rss(xml_text: str, limit: int = 6) -> list[dict[str, Any]]:
         if key not in seen:
             seen.add(key)
             out.append(i)
+    return out[:limit]
+
+
+def _domain(url: str | None) -> str:
+    m = re.match(r"https?://(?:www\.)?([^/:?#]+)", url or "")
+    return m.group(1).lower() if m else ""
+
+
+def parse_bing(xml_text: str, limit: int = 10) -> list[dict[str, Any]]:
+    """RSS do Bing Notícias: manchete, link direto (tirado do apiclick), veículo e foto."""
+    from urllib.parse import parse_qs, urlparse
+
+    root = ET.fromstring(xml_text)
+    out = []
+    for it in root.iter("item"):
+        title = re.sub(r"\s+", " ", (it.findtext("title") or "").strip())
+        link = (it.findtext("link") or "").strip()
+        real = (parse_qs(urlparse(link).query).get("url") or [link])[0]
+        img = src = None
+        for child in it:
+            tag = child.tag.rsplit("}", 1)[-1].lower()
+            if tag == "image" and (child.text or "").startswith("http"):
+                img = child.text.strip()
+            elif tag == "source":
+                src = (child.text or "").strip()
+        if img and "bing.com/th" in img and "&w=" not in img:
+            img += "&w=240&h=160&c=7"
+        date = None
+        try:
+            date = parsedate_to_datetime(it.findtext("pubDate") or "").isoformat()
+        except (TypeError, ValueError):
+            pass
+        if title and real.startswith(("http://", "https://")):
+            out.append({"titulo": title, "fonte": src or _domain(real), "link": real, "data": date,
+                        "site": _domain(real), "imagem": img if img and img.startswith("https://") else None})
+    return out[:limit]
+
+
+def merge_items(google: list[dict], bing: list[dict], limit: int = 6) -> list[dict]:
+    """Junta as duas fontes: mais novas primeiro, sem repetir manchete, e com foto quando o Bing tiver."""
+    def key(i):
+        return re.sub(r"[^a-z0-9]", "", i["titulo"].lower())[:40]
+    imgs = {key(b): b["imagem"] for b in bing if b.get("imagem")}
+    seen, out = set(), []
+    for i in sorted(google + bing, key=lambda x: x["data"] or "", reverse=True):
+        k = key(i)
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append({**i, "imagem": i.get("imagem") or imgs.get(k)})
     return out[:limit]
 
 
@@ -122,6 +176,14 @@ async def fetch_news(client: httpx.AsyncClient, regions: list[dict], ollama: tup
             resp = await client.get(GOOGLE_NEWS, params=params, timeout=12)
             resp.raise_for_status()
             itens = parse_rss(resp.text)
+            try:  # fotos: o Bing é um extra; se falhar, as manchetes do Google seguem sem foto
+                loc = LOCALES[r["lang"]]
+                b = await client.get(BING_NEWS, params={"q": r["q"], "format": "rss", "setlang": loc["hl"],
+                                                        "cc": loc["gl"], "qft": 'interval="8"'}, timeout=10)
+                b.raise_for_status()
+                itens = merge_items(itens, parse_bing(b.text))
+            except (httpx.HTTPError, ET.ParseError, ValueError):
+                pass
             if r["lang"] != "pt":
                 await translate_titles(client, itens, ollama)
             out.append({"nome": r["nome"], "itens": itens})
@@ -130,4 +192,4 @@ async def fetch_news(client: httpx.AsyncClient, regions: list[dict], ollama: tup
             out.append({"nome": r["nome"], "itens": [], "erro": exc.__class__.__name__})
     if not ok:
         raise httpx.HTTPError("nenhuma região respondeu")
-    return {"regioes": out, "fonte": "Google Notícias"}
+    return {"regioes": out, "fonte": "Google Notícias e Bing"}

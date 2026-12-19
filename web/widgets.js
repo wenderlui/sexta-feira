@@ -21,24 +21,43 @@ function every(fn, sec, nightFactor = 1) {
 }
 
 // ---------------- Tempo + Dólar/Real ----------------
+const L = () => window.sextaLayout || { opt: () => ({}) };
+let weatherList = [];
+function renderWeather() {
+  const ok = weatherList.filter((w) => !w.erro);
+  if (!ok.length) { $("w-desc").textContent = weatherList[0]?.erro ? "Sem dados do tempo" : "Carregando…"; $("w-cities").innerHTML = ""; return; }
+  const foco = Math.min(Math.max(0, Number(L().opt("tempo").foco) || 0), weatherList.length - 1);
+  const w = weatherList[foco]?.erro ? ok[0] : weatherList[foco];
+  $("w-city").textContent = w.city;
+  if (w.code == null) $("w-icon").textContent = w.icon || "❔"; // servidor antigo: fica o emoji
+  else $("w-icon").innerHTML = weatherSvg(w.code, w.is_day !== false);
+  // fundo do bloco acompanha o tempo: chuva, neve, sol ou estrelas caindo devagar
+  const kind = weatherKind(w.code, w.is_day !== false);
+  $("w-tempo").dataset.sky = kind;
+  const n = /chuva|garoa|tempestade/.test(kind) ? 26 : kind === "neve" ? 22 : /lua/.test(kind) ? 14 : 0;
+  $("w-sky").innerHTML = Array.from({ length: n }, () =>
+    `<i style="left:${(Math.random() * 100).toFixed(1)}%;animation-delay:${(-Math.random() * 4).toFixed(2)}s;animation-duration:${(kind === "neve" ? 5 + Math.random() * 4 : /lua/.test(kind) ? 2 + Math.random() * 3 : 0.7 + Math.random() * 0.5).toFixed(2)}s;top:${/lua/.test(kind) ? (Math.random() * 90).toFixed(1) + "%" : "-10px"}"></i>`).join("");
+  $("w-temp").textContent = Math.round(w.temperature);
+  $("w-desc").textContent = w.description;
+  $("w-extra").textContent = `Sensação ${Math.round(w.feels_like)}° · Umidade ${w.humidity}% · Vento ${Math.round(w.wind_kmh)} km/h`;
+  $("w-days").innerHTML = (w.days || []).map((d) => `<li><b>${esc(weekdayShort(d.date).replace(".", ""))}</b><span>${d.icon}</span>
+    <span>${Math.round(d.max)}°/${Math.round(d.min)}°</span><small>${d.rain_chance ?? 0}%</small></li>`).join("");
+  // outras cidades: toque para trocar a do destaque
+  $("w-cities").innerHTML = weatherList.length < 2 ? "" : weatherList.map((c, i) => i === weatherList.indexOf(w) ? "" :
+    `<button type="button" class="w-city-chip" data-i="${i}" ${c.erro ? "disabled" : ""} title="Ver ${esc(c.city)}">
+      <span>${c.erro ? "❔" : esc(c.icon)}</span><b>${c.erro ? "--" : Math.round(c.temperature) + "°"}</b><small>${esc(String(c.city).split(",")[0])}</small></button>`).join("");
+}
+$("w-cities")?.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-i]");
+  if (b) window.sextaLayout?.focusCity(Number(b.dataset.i));
+});
 async function loadWeather() {
   try {
-    const w = await api("/api/weather");
-    $("w-city").textContent = w.city;
-    if (w.code == null) $("w-icon").textContent = w.icon || "❔"; // servidor antigo: fica o emoji
-    else $("w-icon").innerHTML = weatherSvg(w.code, w.is_day !== false);
-    // fundo do bloco acompanha o tempo: chuva, neve, sol ou estrelas caindo devagar
-    const kind = weatherKind(w.code, w.is_day !== false);
-    $("w-tempo").dataset.sky = kind;
-    const n = /chuva|garoa|tempestade/.test(kind) ? 26 : kind === "neve" ? 22 : /lua/.test(kind) ? 14 : 0;
-    $("w-sky").innerHTML = Array.from({ length: n }, () =>
-      `<i style="left:${(Math.random() * 100).toFixed(1)}%;animation-delay:${(-Math.random() * 4).toFixed(2)}s;animation-duration:${(kind === "neve" ? 5 + Math.random() * 4 : /lua/.test(kind) ? 2 + Math.random() * 3 : 0.7 + Math.random() * 0.5).toFixed(2)}s;top:${/lua/.test(kind) ? (Math.random() * 90).toFixed(1) + "%" : "-10px"}"></i>`).join("");
-    $("w-temp").textContent = Math.round(w.temperature);
-    $("w-desc").textContent = w.description;
-    $("w-extra").textContent = `Sensação ${Math.round(w.feels_like)}° · Umidade ${w.humidity}% · Vento ${Math.round(w.wind_kmh)} km/h`;
-    $("w-days").innerHTML = (w.days || []).map((d) => `<li><b>${esc(weekdayShort(d.date).replace(".", ""))}</b><span>${d.icon}</span>
-      <span>${Math.round(d.max)}°/${Math.round(d.min)}°</span><small>${d.rain_chance ?? 0}%</small></li>`).join("");
-  } catch (e) { $("w-desc").textContent = "Sem dados do tempo"; }
+    weatherList = (await api("/api/weather/cidades")).cidades;
+  } catch {
+    try { weatherList = [await api("/api/weather")]; } catch (e) { weatherList = [{ erro: e.message }]; } // servidor antigo
+  }
+  renderWeather();
 }
 async function loadFx() {
   try {
@@ -107,22 +126,60 @@ async function loadCar() {
 }
 
 // ---------------- Notícias ----------------
+let lastNews = null;
+function renderNews() {
+  const box = $("w-news"), n = lastNews;
+  if (!n) return;
+  const o = L().opt("news"), fotos = o.fotos !== false, qtd = Number(o.qtd) || 4, ocultas = o.ocultas || [];
+  window.sextaNewsRegions = n.regioes.map((r) => r.nome);
+  const regs = n.regioes.filter((r) => !ocultas.includes(r.nome));
+  box.style.setProperty("--news-cols", Math.max(1, regs.length));
+  const thumb = (i) => {
+    if (!fotos) return "";
+    if (i.imagem) return `<img class="nw-img" src="${esc(i.imagem)}" alt="" loading="lazy" referrerpolicy="no-referrer">`;
+    return i.site ? `<span class="nw-img nw-logo"><img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(i.site)}&sz=64" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : "";
+  };
+  box.innerHTML = regs.map((r) => `<div class="w-news-col"><h3>${esc(r.nome.toUpperCase())}</h3>
+    <ol>${(r.itens || []).slice(0, qtd).map((i) => `<li class="${fotos ? "com-foto" : ""}">${thumb(i)}<div><a href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${esc(i.titulo)}</a>
+      <small>${esc(i.fonte)}${i.data ? ` · ${esc(timeAgo(i.data))}` : ""}${i.traduzido ? ` · <span class="tr" title="${esc(i.original)}">traduzido do inglês</span>` : ""}</small></div></li>`).join("") || '<li class="muted">Sem notícias agora.</li>'}</ol></div>`).join("")
+    || '<p class="muted">Todas as regiões estão escondidas. Toque em ⋯ para escolher.</p>';
+  for (const img of box.querySelectorAll("img")) img.addEventListener("error", () => img.closest(".nw-img")?.remove(), { once: true });
+  $("w-news-meta").textContent = n.fonte;
+}
 async function loadNews() {
-  const box = $("w-news");
-  try {
-    const n = await api("/api/news");
-    box.innerHTML = n.regioes.map((r) => `<div class="w-news-col"><h3>${esc(r.nome.toUpperCase())}</h3>
-      <ol>${(r.itens || []).slice(0, 4).map((i) => `<li><a href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${esc(i.titulo)}</a>
-        <small>${esc(i.fonte)}${i.data ? ` · ${esc(timeAgo(i.data))}` : ""}${i.traduzido ? ` · <span class="tr" title="${esc(i.original)}">traduzido do inglês</span>` : ""}</small></li>`).join("") || '<li class="muted">Sem notícias agora.</li>'}</ol></div>`).join("");
-    $("w-news-meta").textContent = n.fonte;
-  } catch (e) { box.innerHTML = `<p class="muted">Sem notícias agora: ${esc(e.message)}</p>`; }
+  try { lastNews = await api("/api/news"); renderNews(); }
+  catch (e) { if (!lastNews) $("w-news").innerHTML = `<p class="muted">Sem notícias agora: ${esc(e.message)}</p>`; }
 }
 
 // ---------------- Cripto 7 dias ----------------
 const COLORS = { BTC: "#338ced", ETH: "#e76624", POL: "#00a888", USDT: "#d28e05" }; // validados no fundo escuro
 const LABEL = { USDT: "USDT/BRL" };
 let chartData = null;
+let tvKey = "";
+function drawTradingView() {
+  const o = L().opt("cripto"), box = $("w-tv");
+  const theme = document.documentElement.dataset.theme === "claro" ? "light" : "dark";
+  const key = `${o.tv_symbol}|${o.tv_interval}|${theme}`;
+  $("w-chart-meta").textContent = `TradingView · ${o.tv_symbol}`;
+  if (key === tvKey && box.childElementCount) return;
+  tvKey = key;
+  // widget oficial e grátis do TradingView: ele mesmo cria o quadro com o gráfico
+  box.innerHTML = '<div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>';
+  const sc = document.createElement("script");
+  sc.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
+  sc.async = true;
+  sc.textContent = JSON.stringify({ autosize: true, symbol: o.tv_symbol, interval: o.tv_interval, timezone: "America/New_York",
+    theme, style: "1", locale: "br", allow_symbol_change: true, hide_side_toolbar: true, save_image: false,
+    backgroundColor: theme === "light" ? "rgba(255,255,255,0)" : "rgba(0,0,0,0)", support_host: "https://www.tradingview.com" });
+  sc.onerror = () => { box.innerHTML = '<p class="muted">TradingView não carregou agora. Volte ao gráfico da Sexta em ⋯.</p>'; tvKey = ""; };
+  box.append(sc);
+}
 function drawChart() {
+  const tv = L().opt("cripto").fonte === "tradingview";
+  $("w-tv").hidden = !tv; $("w-chart").style.display = tv ? "none" : ""; $("w-legend").hidden = tv;
+  if (tv) { drawTradingView(); return; }
+  $("w-tv").innerHTML = ""; tvKey = "";
+  if (chartData) $("w-chart-meta").textContent = `${chartData.source} · ${formatTime(chartData.updated_at)}`;
   const svg = $("w-chart");
   const w = svg.clientWidth || 400, h = svg.clientHeight || 160;
   svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
@@ -157,7 +214,7 @@ function drawChart() {
   svg.onpointerleave = () => { tip.hidden = true; $("w-cross")?.setAttribute("x1", -10); $("w-cross")?.setAttribute("x2", -10); };
 }
 async function loadChart() {
-  try { chartData = await api("/api/chart"); $("w-chart-meta").textContent = `${chartData.source} · ${formatTime(chartData.updated_at)}`; }
+  try { chartData = await api("/api/chart"); }
   catch (e) { chartData = null; $("w-chart-meta").textContent = "sem dados"; }
   drawChart();
 }
@@ -252,7 +309,7 @@ async function loadWallet() {
       return `<div class="df trade${flash("x" + t.chave, t.usd)}">
         <div class="df-head"><b>TRADE</b><small>${esc(t.plataforma)}${t.endereco ? ` · ${esc(t.endereco)}` : ""}</small><em class="${pnl.cls}">conta ${usdTxt(t.usd)}</em></div>${pos}</div>`;
     }).join("");
-    box.innerHTML = `${tokens ? `<div class="tk-grid">${tokens}</div>` : ""}${aaveHtml}${poolHtml}${tradeHtml}
+    box.innerHTML = `${tokens ? `<div class="tk-grid" data-sec="moedas">${tokens}</div>` : ""}${aaveHtml || poolHtml ? `<div data-sec="defi">${aaveHtml}${poolHtml}</div>` : ""}${tradeHtml ? `<div data-sec="trade">${tradeHtml}</div>` : ""}
       ${p.erros?.length ? `<p class="muted warn-line" title="${esc(p.erros.join(" · "))}">⚠ ${esc(p.erros[0])}${p.erros.length > 1 ? ` (+${p.erros.length - 1})` : ""}</p>` : ""}`
       || `<p class="muted">Nenhum saldo encontrado nos endereços.</p>`;
   } catch (e) { box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
@@ -429,6 +486,16 @@ function syncAssist() {
 }
 new MutationObserver(syncAssist).observe(document.body, { attributes: true, attributeFilter: ["data-state", "data-page"] });
 new MutationObserver(syncAssist).observe($("chat-log"), { childList: true, subtree: true, characterData: true });
+
+// ---------------- Opções mudaram (painel personalizável) ----------------
+window.addEventListener("sexta:layout", (e) => {
+  const what = e.detail;
+  if (what === "cidades") loadWeather();
+  if (what === "tempo" || what === "all") renderWeather();
+  if (what === "news" || what === "all") renderNews();
+  if (what === "cripto" || what === "all" || what === "layout") requestAnimationFrame(drawChart);
+});
+window.addEventListener("sexta:theme", () => { if (L().opt("cripto").fonte === "tradingview") drawChart(); });
 
 // ---------------- Inicialização ----------------
 function loadAll() { loadWeather(); loadFx(); loadCar(); loadNews(); loadChart(); loadWallet(); loadCams(); }
