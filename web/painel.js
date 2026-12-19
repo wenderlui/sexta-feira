@@ -47,20 +47,7 @@ function showPage(page) {
 sexta.showPage = showPage;
 for (const b of document.querySelectorAll(".pager [data-page]")) b.addEventListener("click", () => showPage(b.dataset.page));
 // Deslizar para o lado também troca de página
-let touchX = null, touchY = null;
-document.addEventListener("touchstart", (e) => {
-  if (e.target.closest("input, textarea, .modal, .chat-log, .inbox-list, .tcg-body, .w-chart-wrap, .w-news-cols")) { touchX = null; return; }
-  touchX = e.touches[0].clientX; touchY = e.touches[0].clientY;
-}, { passive: true });
-document.addEventListener("touchend", (e) => {
-  if (touchX == null) return;
-  const dx = e.changedTouches[0].clientX - touchX, dy = e.changedTouches[0].clientY - touchY;
-  if (Math.abs(dx) > 120 && Math.abs(dy) < 60) {
-    const i = PAGES.indexOf(document.body.dataset.page);
-    showPage(PAGES[Math.max(0, Math.min(PAGES.length - 1, i + (dx < 0 ? 1 : -1)))]);
-  }
-  touchX = null;
-}, { passive: true });
+// Deslizar o dedo para trocar de tela: fica em layout.js (com animação e sem atrapalhar o modo organizar)
 
 // ---------------- Câmeras ----------------
 let cams = { cameras: [], sistemas: [] };

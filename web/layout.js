@@ -71,7 +71,23 @@ export function moveTo(list, id, target, after = false) {
 
 let state = normalize((() => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } })());
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* modo privado */ } };
-const changed = (what) => { save(); apply(); window.dispatchEvent(new CustomEvent("sexta:layout", { detail: what })); };
+const changed = (what) => { save(); flip(apply); window.dispatchEvent(new CustomEvent("sexta:layout", { detail: what })); };
+const calm = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Anima a troca de lugar/tamanho como no celular: cada widget desliza da posição antiga para a nova. */
+function flip(fn, skip) {
+  const els = [...document.querySelectorAll("#page-widgets > [data-w]")];
+  const before = new Map(els.map((el) => [el, el.getBoundingClientRect()]));
+  fn();
+  if (calm()) return;
+  for (const el of els) {
+    if (el === skip) continue;
+    const a = before.get(el), b = el.getBoundingClientRect();
+    const dx = a.left - b.left, dy = a.top - b.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1) continue;
+    el.animate([{ transformOrigin: "top left", transform: `translate(${dx}px, ${dy}px) scale(${a.width / (b.width || 1)}, ${a.height / (b.height || 1)})` },
+      { transformOrigin: "top left", transform: "none" }], { duration: 280, easing: "cubic-bezier(.2,.9,.25,1.1)" });
+  }
+}
 export const opt = (id) => state.opts[id] || {};
 
 // ---------------- Aplicar na tela ----------------
@@ -115,6 +131,95 @@ if (BROWSER) {
 }
 
 // ---------------- Modo de edição ----------------
+const vibrate = (ms) => { try { navigator.vibrate?.(ms); } catch { /* iPad não vibra */ } };
+
+// ---------------- Abrir um widget em tela cheia ----------------
+let fullEl = null;
+export function expand(el) {
+  const back = $("w-full-back");
+  if (fullEl) {
+    const was = fullEl; fullEl = null;
+    const a = was.getBoundingClientRect();
+    was.classList.remove("w-full");
+    back.hidden = true; $("page-widgets").classList.remove("tem-full");
+    const b = was.getBoundingClientRect();
+    if (!calm()) was.animate([{ transformOrigin: "top left", transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})` },
+      { transformOrigin: "top left", transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.9,.25,1)" });
+    window.dispatchEvent(new Event("resize"));
+    if (!el || el === was) return;
+  }
+  if (!el) return;
+  const a = el.getBoundingClientRect();
+  el.classList.add("w-full"); back.hidden = false; fullEl = el; $("page-widgets").classList.add("tem-full");
+  const b = el.getBoundingClientRect();
+  if (!calm()) el.animate([{ transformOrigin: "top left", transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})` },
+    { transformOrigin: "top left", transform: "none" }], { duration: 320, easing: "cubic-bezier(.2,.9,.25,1)" });
+  window.dispatchEvent(new Event("resize"));
+}
+function setupExpand(grid) {
+  if (!$("w-full-back")) {
+    const back = Object.assign(document.createElement("div"), { id: "w-full-back", className: "w-full-back", hidden: true });
+    back.addEventListener("click", () => expand(null));
+    grid.append(back); // dentro da grade: fica atrás do widget aberto, na mesma camada
+  }
+  for (const el of grid.querySelectorAll("[data-w]")) {
+    const h2 = el.querySelector("h2");
+    if (!h2 || h2.querySelector(".w-expbtn")) continue;
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "w-expbtn", textContent: "⤢", title: "Abrir em tela cheia" });
+    b.setAttribute("aria-label", `Abrir ${NAMES[el.dataset.w]} em tela cheia`);
+    b.addEventListener("click", (ev) => { ev.stopPropagation(); expand(fullEl === el ? null : el); });
+    if (!h2.querySelector(".w-optbtn")) b.style.marginLeft = "auto";
+    h2.append(b);
+    // tocar duas vezes no título também abre/fecha
+    let last = 0;
+    h2.addEventListener("click", (ev) => {
+      if (ev.target.closest("button") || document.body.classList.contains("editando")) return;
+      if (Date.now() - last < 350) { expand(fullEl === el ? null : el); last = 0; } else last = Date.now();
+    });
+    // na tela cheia, puxar para baixo fecha
+    let y0 = null;
+    h2.addEventListener("pointerdown", (ev) => { if (fullEl === el) y0 = ev.clientY; });
+    h2.addEventListener("pointerup", (ev) => { if (y0 != null && ev.clientY - y0 > 80) expand(null); y0 = null; });
+  }
+}
+
+// ---------------- Deslizar o dedo para trocar de tela (Painel › Sexta › Casa) ----------------
+const PAGES = ["widgets", "sexta", "casa"];
+function goPage(dir) {
+  const i = PAGES.indexOf(document.body.dataset.page || "widgets");
+  const next = PAGES[Math.max(0, Math.min(PAGES.length - 1, i + dir))];
+  if (next === PAGES[i]) return;
+  document.querySelector(`.pager [data-page="${next}"]`)?.click();
+  const main = document.querySelector(next === "widgets" ? "#page-widgets" : next === "casa" ? ".casa-page" : ".hud");
+  if (main && !calm()) main.animate([{ transform: `translateX(${dir * 60}px)`, opacity: 0.2 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "ease-out" });
+}
+function dots() {
+  let d = $("page-dots");
+  if (!d) {
+    d = Object.assign(document.createElement("div"), { id: "page-dots", className: "page-dots" });
+    d.setAttribute("aria-hidden", "true");
+    d.innerHTML = PAGES.map((p) => `<i data-p="${p}"></i>`).join("");
+    document.body.append(d);
+  }
+  for (const i of d.children) i.classList.toggle("on", i.dataset.p === (document.body.dataset.page || "widgets"));
+}
+function setupSwipe() {
+  let s0 = null;
+  document.addEventListener("pointerdown", (ev) => {
+    if (ev.pointerType === "mouse" || document.body.classList.contains("editando") || fullEl) return;
+    if (ev.target.closest("svg, iframe, .w-tv, input, select, textarea, .modal, dialog, .w-cities, .tk-grid, .w-edit, .chat-log, .inbox-list, .tcg-body, .w-news-cols")) return;
+    s0 = { x: ev.clientX, y: ev.clientY, t: Date.now() };
+  }, { passive: true });
+  document.addEventListener("pointerup", (ev) => {
+    if (!s0) return;
+    const dx = ev.clientX - s0.x, dy = ev.clientY - s0.y, dt = Date.now() - s0.t;
+    s0 = null;
+    if (dt < 600 && Math.abs(dx) > 90 && Math.abs(dx) > Math.abs(dy) * 2) goPage(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  window.addEventListener("sexta:page", dots);
+  dots();
+}
+
 function toolbar(id) {
   const bar = document.createElement("div");
   bar.className = "w-edit";
@@ -156,17 +261,27 @@ function setup() {
     else return;
     changed("layout");
   });
-  // arrastar: segura o ⠿ e solta em cima de outro widget
+  // arrastar: segura o ⠿ (ou o widget inteiro, no modo organizar) e solta em cima de outro
   grid.addEventListener("pointerdown", (ev) => {
-    const h = ev.target.closest(".we-drag");
-    if (!h) return;
+    if (!document.body.classList.contains("editando")) return;
+    const el = ev.target.closest("[data-w]");
+    if (!el || (ev.target.closest(".w-edit button") && !ev.target.closest(".we-drag"))) return;
     ev.preventDefault();
-    const el = h.closest("[data-w]");
-    el.classList.add("arrastando");
-    h.setPointerCapture(ev.pointerId);
+    const h = ev.target.closest(".we-drag") || el;
+    h.setPointerCapture?.(ev.pointerId);
+    const r0 = el.getBoundingClientRect();
+    const grab = { x: ev.clientX - r0.left, y: ev.clientY - r0.top };
+    let moved = false;
+    const follow = (e) => {
+      el.style.transform = "none";
+      const base = el.getBoundingClientRect();
+      el.style.transform = `translate(${e.clientX - grab.x - base.left}px, ${e.clientY - grab.y - base.top}px) scale(1.04)`;
+    };
     const move = (e) => {
+      if (!moved && Math.hypot(e.clientX - ev.clientX, e.clientY - ev.clientY) < 6) return;
+      if (!moved) { moved = true; el.classList.add("arrastando"); vibrate(8); }
       el.style.pointerEvents = "none";
-      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-w]");
+      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest("#page-widgets > [data-w]");
       el.style.pointerEvents = "";
       for (const x of grid.querySelectorAll(".alvo")) x.classList.remove("alvo");
       if (over && over !== el) {
@@ -174,17 +289,44 @@ function setup() {
         const r = over.getBoundingClientRect();
         const after = e.clientX > r.left + r.width / 2;
         const next = moveTo(state.list, el.dataset.w, over.dataset.w, after);
-        if (next.map((x) => x.id).join() !== state.list.map((x) => x.id).join()) { state.list = next; apply(); }
+        if (next.map((x) => x.id).join() !== state.list.map((x) => x.id).join()) { state.list = next; flip(apply, el); }
       }
+      follow(e);
     };
     const up = () => {
-      el.classList.remove("arrastando");
-      for (const x of grid.querySelectorAll(".alvo")) x.classList.remove("alvo");
       h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);
+      for (const x of grid.querySelectorAll(".alvo")) x.classList.remove("alvo");
+      if (!moved) return;
+      // solta: volta suave para o lugar novo
+      const from = el.style.transform;
+      el.style.transform = ""; el.classList.remove("arrastando");
+      if (!calm()) el.animate([{ transform: from }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2,.9,.25,1.1)" });
       changed("layout");
     };
     h.addEventListener("pointermove", move); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
   });
+  // segurar meio segundo em qualquer widget entra no modo organizar (como na tela do celular)
+  let press = null;
+  grid.addEventListener("pointerdown", (ev) => {
+    if (document.body.classList.contains("editando") || ev.button > 0) return;
+    if (ev.target.closest("button, a, input, select, svg, iframe, .w-tv, .w-cam")) return;
+    const el = ev.target.closest("[data-w]");
+    if (!el) return;
+    const x0 = ev.clientX, y0 = ev.clientY;
+    el.classList.add("apertando");
+    press = { el, x0, y0, t: setTimeout(() => { el.classList.remove("apertando"); vibrate(15); editMode(true); press = null; }, 550) };
+  });
+  const cancelPress = (ev) => {
+    if (!press) return;
+    if (ev.type === "pointermove" && Math.hypot(ev.clientX - press.x0, ev.clientY - press.y0) < 8) return;
+    clearTimeout(press.t); press.el.classList.remove("apertando"); press = null;
+  };
+  for (const t of ["pointerup", "pointercancel", "pointermove", "scroll"]) grid.addEventListener(t, cancelPress, { passive: true });
+  // no modo organizar, tocar num espaço vazio termina (como no iPhone)
+  grid.addEventListener("click", (ev) => { if (document.body.classList.contains("editando") && ev.target === grid) editMode(false); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { if (document.querySelector(".w-full")) expand(null); else if (document.body.classList.contains("editando")) editMode(false); } });
+  setupExpand(grid);
+  setupSwipe(grid);
   $("btn-edit")?.addEventListener("click", () => editMode(!document.body.classList.contains("editando")));
   $("btn-organizar")?.addEventListener("click", () => { $("settings-close")?.click(); editMode(true); });
   $("edit-done")?.addEventListener("click", () => editMode(false));

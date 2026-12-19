@@ -1353,3 +1353,146 @@ html[data-theme="claro"] .w-opts { background: #f7f9fc; }
 .widgets.custom[data-cols="1"] .w-wallet, .widgets.custom[data-cols="1"] .w-news-cols { overflow: visible; max-height: none; }
 .widgets.custom[data-cols="1"] [data-w][data-size$="x2"] { min-height: 480px; }
 .w-weather { min-width: 0; }
+
+/* ======================================================================
+   Temas com ícones (estilo de aparelho e temas inspirados em filmes/desenhos)
+   Base comum "plana": sem moldura HUD, cartão com --card, cantos --r, fonte --head
+   ====================================================================== */
+html[data-flat] .scanlines, html[data-flat] #bg { display: none; }
+html[data-flat] body::before { display: none; }
+html[data-flat] body { background: var(--wall, var(--bg)); background-attachment: fixed; }
+html[data-flat] .panel { background: var(--card); border: 1px solid var(--card-edge, rgba(255,255,255,0.1)); border-radius: var(--r, 20px);
+  box-shadow: var(--card-shadow, 0 8px 24px rgba(0,0,0,0.25)); }
+html[data-flat] .panel::before, html[data-flat] .widgets .panel::after, html[data-flat] .widgets .panel h2::before { display: none; }
+html[data-flat] .widgets .panel h2 > span::before { content: none; }
+html[data-flat] .widgets .panel h2::after { background: var(--card-edge, rgba(255,255,255,0.1)); }
+html[data-flat] .widgets .panel h2 { font-family: var(--head); letter-spacing: var(--head-ls, 0.04em); text-transform: var(--head-tt, none); }
+html[data-flat] .w-now .temp, html[data-flat] .w-fx-val b, html[data-flat] .w-car-duo b, html[data-flat] .w-hero-val b,
+html[data-flat] .brand-name, html[data-flat] #clock-time { text-shadow: var(--glow, none); }
+html[data-flat] .qb { border-radius: var(--qb-r, 50%); background: var(--card); border-color: var(--card-edge, rgba(255,255,255,0.12)); box-shadow: none; }
+html[data-flat] .gear::before { display: none; }
+html[data-flat] .qbar .pager { border-radius: calc(var(--qb-r, 50%) + 4px); background: var(--card); }
+html[data-flat] .modal-card, html[data-flat] .w-opts { background: var(--sheet, #1c1c1e); border-radius: var(--r, 20px); }
+html[data-flat] .chip, html[data-flat] .theme-opt, html[data-flat] .w-days li, html[data-flat] .w-fx-item, html[data-flat] .tk, html[data-flat] .df { border-radius: calc(var(--r, 20px) * 0.6); }
+.w-ico { font-style: normal; display: inline-grid; place-items: center; flex: none; width: 1.7em; height: 1.7em; font-size: 0.95rem;
+  border-radius: var(--ico-r, 28%); background: var(--ico-bg, rgba(255,255,255,0.14)); box-shadow: var(--ico-shadow, none); margin-right: 2px; }
+.t-icons { grid-column: 1 / -1; margin-top: 6px; font-size: 1.05rem; letter-spacing: 0.12em; }
+
+/* iPhone: papel de parede colorido, vidro fosco, ícones de app em "squircle" */
+html[data-theme="ios"] {
+  --bg: #120c2e; --wall: radial-gradient(120% 90% at 10% 0%, #3a2c8f 0%, transparent 55%), radial-gradient(90% 80% at 100% 100%, #b4387a 0%, transparent 55%), linear-gradient(160deg, #1b1446, #0d0a24);
+  --card: rgba(255,255,255,0.14); --card-edge: rgba(255,255,255,0.22); --card-shadow: 0 10px 30px rgba(0,0,0,0.25); --sheet: rgba(30,28,48,0.96);
+  --text: #ffffff; --muted: rgba(235,235,245,0.68); --cyan: #ffffff; --cyan-soft: #ffffff; --amber: #ff9f0a;
+  --accent-rgb: 94, 92, 230; --accent-soft-rgb: 255, 255, 255; --line: rgba(255,255,255,0.18); --line-strong: rgba(255,255,255,0.5);
+  --up: #30d158; --down: #ff453a; --r: 26px; --qb-r: 14px; --ico-r: 24%;
+  --ico-bg: linear-gradient(160deg, #64d2ff, #5e5ce6); --ico-shadow: 0 2px 6px rgba(0,0,0,0.3);
+  --head: -apple-system, "SF Pro Display", "Segoe UI", system-ui, sans-serif; --body: -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif; --head-ls: 0;
+}
+html[data-theme="ios"] .panel { -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%); }
+html[data-theme="ios"] [data-w="carro"] .w-ico { --ico-bg: linear-gradient(160deg, #30d158, #0a8f3c); }
+html[data-theme="ios"] [data-w="news"] .w-ico { --ico-bg: linear-gradient(160deg, #ff6961, #ff2d55); }
+html[data-theme="ios"] [data-w="cripto"] .w-ico { --ico-bg: linear-gradient(160deg, #ffd60a, #ff9f0a); }
+html[data-theme="ios"] [data-w="cams"] .w-ico { --ico-bg: linear-gradient(160deg, #8e8e93, #3a3a3c); }
+
+/* Android: Material You, tons do roxo, botões em pílula, ícones redondos */
+html[data-theme="android"] {
+  --bg: #141218; --card: #211f26; --card-edge: transparent; --card-shadow: none; --sheet: #2b2930;
+  --text: #e6e0e9; --muted: #cac4d0; --cyan: #d0bcff; --cyan-soft: #eaddff; --amber: #7dd3a8;
+  --accent-rgb: 208, 188, 255; --accent-soft-rgb: 234, 221, 255; --line: rgba(202,196,208,0.16); --line-strong: rgba(208,188,255,0.6);
+  --up: #7dd3a8; --down: #ffb4ab; --r: 28px; --qb-r: 50%; --ico-r: 50%; --ico-bg: #4f378b;
+  --head: "Google Sans", Roboto, "Segoe UI", system-ui, sans-serif; --body: Roboto, "Segoe UI", system-ui, sans-serif; --head-ls: 0.01em;
+}
+html[data-theme="android"] .qbar .pager .qb[aria-pressed="true"], html[data-theme="android"] .qb[aria-pressed="true"] { background: #4f378b; color: #eaddff; }
+
+/* Windows: Fluent / Mica, cantos de 8 px, Segoe UI, acento azul */
+html[data-theme="windows"] {
+  --bg: #0b1a2e; --wall: radial-gradient(80% 70% at 70% 30%, rgba(0,103,192,0.55), transparent 60%), radial-gradient(60% 60% at 20% 90%, rgba(96,205,255,0.25), transparent 60%), #0a1424;
+  --card: rgba(44,44,44,0.82); --card-edge: rgba(255,255,255,0.08); --card-shadow: 0 8px 16px rgba(0,0,0,0.3); --sheet: #202020;
+  --text: #ffffff; --muted: #c5c5c5; --cyan: #60cdff; --cyan-soft: #99ebff; --amber: #ffb900;
+  --accent-rgb: 96, 205, 255; --accent-soft-rgb: 255, 255, 255; --line: rgba(255,255,255,0.08); --line-strong: rgba(96,205,255,0.55);
+  --up: #6ccb5f; --down: #ff99a4; --r: 8px; --qb-r: 6px; --ico-r: 4px; --ico-bg: transparent;
+  --head: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; --head-ls: 0;
+}
+html[data-theme="windows"] .panel { -webkit-backdrop-filter: blur(40px); backdrop-filter: blur(40px); }
+
+/* Conto de fadas: noite azul de castelo, dourado e estrelas */
+html[data-theme="conto"] {
+  --bg: #0c1440; --wall: radial-gradient(2px 2px at 20% 30%, #fff8, transparent), radial-gradient(2px 2px at 70% 20%, #fff9, transparent), radial-gradient(1.5px 1.5px at 40% 70%, #fff7, transparent),
+    radial-gradient(1.5px 1.5px at 85% 60%, #fff8, transparent), radial-gradient(100% 70% at 50% 110%, #6a3fa0 0%, transparent 60%), linear-gradient(180deg, #0a0f35, #1b2a6b);
+  --card: rgba(20, 30, 90, 0.72); --card-edge: rgba(245, 208, 111, 0.45); --card-shadow: 0 0 22px rgba(245, 208, 111, 0.15); --sheet: #141d55;
+  --text: #fff7e6; --muted: #c9c2e8; --cyan: #f5d06f; --cyan-soft: #ffe9a8; --amber: #ff9ed2;
+  --accent-rgb: 245, 208, 111; --accent-soft-rgb: 255, 233, 168; --line: rgba(245,208,111,0.25); --line-strong: rgba(245,208,111,0.7);
+  --up: #8ff0c0; --down: #ff9ec0; --r: 22px; --qb-r: 50%; --ico-r: 50%; --ico-bg: radial-gradient(circle, rgba(245,208,111,0.35), rgba(245,208,111,0.05));
+  --head: "Palatino Linotype", Palatino, Georgia, serif; --head-ls: 0.03em; --glow: 0 0 12px rgba(245, 208, 111, 0.55);
+}
+html[data-theme="conto"] .widgets .panel h2 { font-style: italic; }
+
+/* Super-herói: vermelho e dourado, letra grossa, fundo de quadrinhos */
+html[data-theme="heroi"] {
+  --bg: #12060a; --wall: radial-gradient(circle at 1px 1px, rgba(255,255,255,0.07) 1px, transparent 1.5px) 0 0 / 10px 10px, linear-gradient(135deg, #3a0710, #12060a 60%);
+  --card: #1e0b10; --card-edge: #c8102e; --card-shadow: 4px 4px 0 #000; --sheet: #1e0b10;
+  --text: #fff6e8; --muted: #d8b8a8; --cyan: #f2c230; --cyan-soft: #ffe27a; --amber: #ff3b3b;
+  --accent-rgb: 242, 194, 48; --accent-soft-rgb: 255, 226, 122; --line: rgba(200,16,46,0.5); --line-strong: #f2c230;
+  --up: #7cff6b; --down: #ff5e5e; --r: 6px; --qb-r: 6px; --ico-r: 6px; --ico-bg: #c8102e;
+  --head: Impact, "Arial Black", "Haettenschweiler", sans-serif; --head-ls: 0.06em; --head-tt: uppercase;
+}
+html[data-theme="heroi"] .panel { border-width: 2px; }
+
+/* Corrida: asfalto à noite, neon laranja e azul, faixa quadriculada */
+html[data-theme="corrida"] {
+  --bg: #07080b; --wall: linear-gradient(115deg, transparent 0 62%, rgba(255,107,0,0.18) 62% 64%, transparent 64%), linear-gradient(115deg, transparent 0 66%, rgba(0,212,255,0.14) 66% 67%, transparent 67%), linear-gradient(180deg, #111318, #07080b);
+  --card: rgba(18, 20, 26, 0.9); --card-edge: rgba(255, 107, 0, 0.5); --card-shadow: 0 0 18px rgba(255,107,0,0.12); --sheet: #12141a;
+  --text: #f4f6fa; --muted: #9aa3b2; --cyan: #ff6b00; --cyan-soft: #ffb37a; --amber: #00d4ff;
+  --accent-rgb: 255, 107, 0; --accent-soft-rgb: 255, 179, 122; --line: rgba(255,107,0,0.25); --line-strong: rgba(255,107,0,0.7);
+  --up: #39ff8b; --down: #ff3d5a; --r: 4px; --qb-r: 4px; --ico-r: 3px; --ico-bg: #1f232c;
+  --head: "Arial Black", "Segoe UI Black", Impact, sans-serif; --head-ls: 0.04em; --head-tt: uppercase; --glow: 0 0 10px rgba(255,107,0,0.6);
+}
+html[data-theme="corrida"] .widgets .panel h2 { font-style: italic; }
+html[data-theme="corrida"] .widgets .panel h2::after { height: 4px; background: repeating-conic-gradient(#fff 0 25%, #000 0 50%) 0 0 / 8px 8px; opacity: 0.5; }
+
+/* Retrô 8-bit: fliperama, verde fósforo e letra de máquina */
+html[data-theme="retro"] {
+  --bg: #050805; --wall: repeating-linear-gradient(0deg, rgba(57,255,20,0.04) 0 2px, transparent 2px 4px), #050805;
+  --card: #0a120a; --card-edge: #39ff14; --card-shadow: 0 0 0 2px #000, 0 0 14px rgba(57,255,20,0.25); --sheet: #0a120a;
+  --text: #c8ffc0; --muted: #6fbf66; --cyan: #39ff14; --cyan-soft: #b6ff9e; --amber: #ffe14d;
+  --accent-rgb: 57, 255, 20; --accent-soft-rgb: 182, 255, 158; --line: rgba(57,255,20,0.3); --line-strong: #39ff14;
+  --up: #39ff14; --down: #ff4d4d; --r: 0; --qb-r: 0; --ico-r: 0; --ico-bg: #133013;
+  --head: "Courier New", ui-monospace, monospace; --body: "Courier New", ui-monospace, monospace; --head-ls: 0.08em; --head-tt: uppercase; --glow: 0 0 6px rgba(57,255,20,0.7);
+}
+
+/* Natureza: floresta, verde-musgo e madeira */
+html[data-theme="natureza"] {
+  --bg: #0f1f17; --wall: radial-gradient(90% 70% at 20% 0%, #2f5d3f 0%, transparent 60%), radial-gradient(70% 60% at 100% 100%, #5a4325 0%, transparent 60%), #0f1f17;
+  --card: rgba(24, 44, 32, 0.82); --card-edge: rgba(163, 217, 119, 0.28); --card-shadow: 0 8px 22px rgba(0,0,0,0.3); --sheet: #172a20;
+  --text: #f1f7e9; --muted: #b5c7a8; --cyan: #a3d977; --cyan-soft: #d4f0b8; --amber: #e0b26b;
+  --accent-rgb: 163, 217, 119; --accent-soft-rgb: 212, 240, 184; --line: rgba(163,217,119,0.22); --line-strong: rgba(163,217,119,0.6);
+  --up: #a3d977; --down: #ff8a7a; --r: 18px; --qb-r: 50%; --ico-r: 50%; --ico-bg: rgba(163,217,119,0.2);
+  --head: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; --head-ls: 0.03em;
+}
+
+/* ======================================================================
+   Interativo como o celular: segurar, arrastar, tela cheia, deslizar
+   ====================================================================== */
+.widgets > [data-w] { transition: transform 0.18s ease, box-shadow 0.18s ease; }
+.widgets > [data-w].apertando { transform: scale(0.975); }
+@media (hover: hover) { .widgets > [data-w]:not(.w-full):hover { box-shadow: 0 10px 30px rgba(0,0,0,0.3), 0 0 0 1px rgba(var(--accent-rgb), 0.25); } }
+body.editando .widgets > [data-w] { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.widgets > .arrastando { opacity: 0.92; z-index: 20; transition: none; box-shadow: 0 24px 60px rgba(0,0,0,0.55) !important; animation: none !important; cursor: grabbing; }
+.w-expbtn { width: 30px; height: 26px; border-radius: 8px; border: 1px solid var(--glass-edge); background: rgba(255,255,255,0.05);
+  color: var(--muted); font-size: 0.95rem; line-height: 1; cursor: pointer; flex: none; }
+.w-optbtn + .w-expbtn { margin-left: 0; }
+body.editando .w-expbtn, body.editando .w-optbtn { visibility: hidden; }
+.w-full-back { position: fixed; inset: 0; z-index: 44; background: rgba(0,0,0,0.55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.w-full-back[hidden] { display: none; }
+.widgets > [data-w].w-full { position: fixed !important; z-index: 45; inset: max(14px, env(safe-area-inset-top)) 14px 14px 14px; width: auto; height: auto;
+  grid-column: auto !important; grid-row: auto !important; display: flex !important; opacity: 1 !important; filter: none !important; }
+.w-full .w-wallet, .w-full .w-news-cols { overflow: auto; }
+.w-full [data-sec="grafico"] { flex: 1 1 auto; min-height: 260px; }
+.w-full .w-chart-wrap { height: auto !important; min-height: 260px; }
+.w-full .w-expbtn { color: var(--text); }
+.page-dots { position: fixed; z-index: 30; left: 50%; bottom: calc(6px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 7px; pointer-events: none; }
+.page-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,0.3); transition: width 0.2s, background 0.2s; }
+.page-dots i.on { width: 18px; border-radius: 4px; background: var(--cyan); }
+body.editando .page-dots { display: none; }
+html[data-theme="claro"] .page-dots i { background: rgba(0,0,0,0.2); }
+.widgets.tem-full { z-index: 50; }
