@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 
+from .bot import DEFAULT_URL as BOT_URL, Bot, BotError
 from .store import Store
 
 # ---------------------------------------------------------------- catálogo
@@ -24,6 +25,13 @@ CATALOG: list[dict[str, Any]] = [
          {"key": "url", "label": "Endereço", "type": "url", "placeholder": "http://127.0.0.1:8123"},
          {"key": "token", "label": "Token de acesso", "type": "password",
           "help": "No Home Assistant: seu perfil > Segurança > Tokens de acesso de longa duração."},
+     ]},
+    {"id": "bot", "name": "Bot do WhatsApp", "icon": "🤖", "kind": "native",
+     "desc": "O bot do Fichário (no mesmo PC) traz o carro, as câmeras Blink e as coleções de cartas.",
+     "fields": [
+         {"key": "url", "label": "Endereço", "type": "url", "placeholder": "http://127.0.0.1:8787"},
+         {"key": "token", "label": "Senha da ponte", "type": "password",
+          "help": "A mesma de PAINEL_TOKEN no .env do bot (pasta fichario-tcg\\bot)."},
      ]},
     {"id": "govee", "name": "Govee (LEDs)", "icon": "💡", "kind": "native",
      "desc": "Fitas e lâmpadas Govee direto pela nuvem da Govee.",
@@ -197,16 +205,22 @@ class Home:
         c = self.store.connection("govee")
         return Govee(self.client, c["api_key"]) if c.get("api_key") else None
 
+    def bot(self) -> Bot | None:
+        c = self.store.connection("bot")
+        return Bot(self.client, c.get("url") or BOT_URL, c["token"]) if c.get("token") else None
+
     @property
     def configured(self) -> bool:
         return bool(self._ha() or self._govee())
 
     async def check(self, cid: str) -> str:
-        target = {"homeassistant": self._ha, "govee": self._govee}.get(cid, lambda: None)()
+        target = {"homeassistant": self._ha, "govee": self._govee, "bot": self.bot}.get(cid, lambda: None)()
         if not target:
             raise HomeError("falta preencher os dados")
         try:
             return await target.check()
+        except BotError as exc:
+            raise HomeError(str(exc)) from exc
         except httpx.HTTPError as exc:
             raise HomeError(f"não consegui conectar: {exc.__class__.__name__}") from exc
 
@@ -245,6 +259,76 @@ class Home:
         except httpx.HTTPError:
             return None
         return r.content or None
+
+    # ---------------- câmeras ao vivo e carro (painel) ----------------
+    async def states(self) -> list[dict]:
+        ha = self._ha()
+        if not ha:
+            raise HomeError("Home Assistant não conectado")
+        r = await self.client.get(f"{ha.url}/api/states", headers=ha._h(), timeout=10)
+        r.raise_for_status()
+        return r.json()
+
+    async def cameras(self) -> list[dict]:
+        """Câmeras do Home Assistant, com bateria/temperatura/movimento quando existirem (Blink)."""
+        states = await self.states()
+        by_id = {s.get("entity_id"): s for s in states}
+        armed = [s for s in states if s.get("entity_id", "").startswith("alarm_control_panel.")]
+        out = []
+        for s in states:
+            eid = s.get("entity_id", "")
+            if not eid.startswith("camera."):
+                continue
+            attrs = s.get("attributes") or {}
+            obj = eid.split(".", 1)[1]
+            extra: dict[str, Any] = {}
+            for other_id, other in by_id.items():
+                o_dom, _, o_obj = other_id.partition(".")
+                if not o_obj.startswith(obj + "_"):
+                    continue
+                suffix = o_obj[len(obj) + 1:]
+                val = other.get("state")
+                if o_dom == "binary_sensor" and "motion" in suffix:
+                    extra["movimento"] = val == "on"
+                elif "battery" in suffix or "bateria" in suffix:
+                    extra["bateria"] = "baixa" if val == "on" else ("ok" if val == "off" else val)
+                elif "temperature" in suffix or "temperatura" in suffix:
+                    extra["temperatura"] = val
+                elif "wifi" in suffix or "wi_fi" in suffix:
+                    extra["wifi"] = val
+            out.append({
+                "id": eid, "name": attrs.get("friendly_name") or obj,
+                "state": s.get("state"), "online": s.get("state") not in ("unavailable", "unknown"),
+                "live": bool(int(attrs.get("supported_features") or 0) & 2) and "blink" not in eid,
+                "brand": attrs.get("brand"), "atualizada": s.get("last_updated"), **extra,
+            })
+        return out + ([{"id": a["entity_id"], "name": (a.get("attributes") or {}).get("friendly_name") or a["entity_id"],
+                         "sistema": True, "state": a.get("state")} for a in armed])
+
+    async def camera_image(self, entity: str) -> bytes | None:
+        return await self.snapshot(entity)
+
+    async def camera_refresh(self, entity: str) -> str:
+        """Pede foto nova. Blink: blink.trigger_camera (gasta um pouco de bateria)."""
+        ha = self._ha()
+        if not ha or not ENTITY_RE.match(entity) or not entity.startswith("camera."):
+            raise HomeError("câmera inválida")
+        calls = ([("blink", "trigger_camera")] if "blink" in entity else []) + [("homeassistant", "update_entity")]
+        for dom, svc in calls:
+            try:
+                r = await self.client.post(f"{ha.url}/api/services/{dom}/{svc}", headers=ha._h(),
+                                           json={"entity_id": entity}, timeout=15)
+                if r.status_code < 400:
+                    return f"{dom}.{svc}"
+            except httpx.HTTPError:
+                continue
+        raise HomeError("a câmera não respondeu")
+
+    def camera_stream_request(self, entity: str) -> tuple[str, dict] | None:
+        ha = self._ha()
+        if not ha or not ENTITY_RE.match(entity) or not entity.startswith("camera."):
+            return None
+        return f"{ha.url}/api/camera_proxy_stream/{entity}", ha._h()
 
     async def command(self, dispositivo: str, acao: str, valor: float | None = None) -> str:
         """Usado pela IA: acha o aparelho pelo nome e executa."""

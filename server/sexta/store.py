@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,18 @@ def mask(value: str) -> str:
     return ("••••" + value[-4:]) if len(value) > 4 else ("••••" if value else "")
 
 
+def replace_file(tmp: Path, path: Path, tries: int = 6) -> None:
+    """Troca o arquivo de uma vez. No Windows o OneDrive ou o antivírus pode segurá-lo por um instante."""
+    for i in range(tries):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(0.05 * 2 ** i)
+
+
 class Store:
     def __init__(self, path: Path | None = None):
         self.path = path or DATA_DIR / "ajustes.json"
@@ -33,10 +46,12 @@ class Store:
     def _read(self) -> dict[str, Any]:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                data.setdefault("prefs", {})
-                data.setdefault("connections", {})
-                return data
+            if not isinstance(data, dict):
+                raise ValueError("ajustes fora do formato")
+            for key in ("prefs", "connections"):
+                if not isinstance(data.get(key), dict):
+                    data[key] = {}
+            return data
         except FileNotFoundError:
             pass
         except (OSError, ValueError):
@@ -55,7 +70,7 @@ class Store:
             os.chmod(tmp, 0o600)  # só o dono lê (no Windows vale a pasta do usuário)
         except OSError:
             pass
-        tmp.replace(self.path)
+        replace_file(tmp, self.path)
 
     # ---- preferências ----
     @property

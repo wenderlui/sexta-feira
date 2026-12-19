@@ -41,15 +41,16 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !modal.h
 
 // ---------- Abas ----------
 const TAB_KEY = "sexta.settingsTab";
-function currentTab() { try { return localStorage.getItem(TAB_KEY) || "tab-casa"; } catch { return "tab-casa"; } }
+function currentTab() { try { return localStorage.getItem(TAB_KEY) || "tab-tela"; } catch { return "tab-tela"; } }
 function showTab(id) {
-  for (const b of modal.querySelectorAll("[role=tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === id));
+  if (!$(id)) id = "tab-tela";
+  for (const b of modal.querySelectorAll(".tabs [role=tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === id));
   for (const p of modal.querySelectorAll("[role=tabpanel]")) p.hidden = p.id !== id;
   try { localStorage.setItem(TAB_KEY, id); } catch { /* ok */ }
   ({ "tab-casa": loadDevices, "tab-conexoes": loadConnections, "tab-cameras": loadCameras,
-     "tab-voz": loadVoice, "tab-sobre": loadData })[id]?.();
+     "tab-recados": loadRecados, "tab-voz": loadVoice, "tab-sobre": loadData })[id]?.();
 }
-for (const b of modal.querySelectorAll("[role=tab]")) b.addEventListener("click", () => showTab(b.dataset.tab));
+for (const b of modal.querySelectorAll(".tabs [role=tab]")) b.addEventListener("click", () => showTab(b.dataset.tab));
 
 // ---------- Casa ----------
 const KIND_ICON = { luz: "💡", tomada: "🔌", interruptor: "🔘", ventilador: "🌀", tv: "📺", controle: "🎛️", ar: "❄️", "câmera": "📷" };
@@ -232,6 +233,18 @@ $("rule-form").addEventListener("submit", async (e) => {
     await api("/api/cameras/rule", { method: "PUT", body: JSON.stringify(body) });
     $("rule-saved").textContent = "Salvo no PC.";
   } catch (err) { $("rule-saved").textContent = err.message; }
+});
+
+// ---------- Recados ----------
+async function loadRecados() {
+  $("inbox-url").textContent = `${location.origin}/api/inbox`;
+  try { $("inbox-token").value = (await api("/api/inbox/token")).token; } catch (e) { $("inbox-token").value = ""; }
+}
+$("inbox-token-show").addEventListener("click", () => {
+  const i = $("inbox-token");
+  i.type = i.type === "password" ? "text" : "password";
+  $("inbox-token-show").textContent = i.type === "password" ? "MOSTRAR" : "ESCONDER";
+  if (i.type === "text") i.select();
 });
 
 // ---------- Alerta no painel ----------

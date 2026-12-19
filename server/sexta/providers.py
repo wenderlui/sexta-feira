@@ -56,13 +56,36 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-async def fetch_weather(client: httpx.AsyncClient, s: Settings) -> dict[str, Any]:
+GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
+
+
+async def geocode(client: httpx.AsyncClient, q: str) -> list[dict[str, Any]]:
+    """Cidades com esse nome (Open-Meteo, grátis): nome, estado, país e coordenadas."""
+    r = await client.get(GEOCODE_URL, params={"name": q, "count": 6, "language": "pt", "format": "json"}, timeout=10)
+    r.raise_for_status()
+    data = r.json()
+    out = []
+    for c in (data.get("results") if isinstance(data, dict) else None) or []:
+        try:
+            lat, lon = float(c["latitude"]), float(c["longitude"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        region = c.get("admin1") or ""
+        nome = c.get("name") or q
+        out.append({"nome": f"{nome}, {region}" if region else nome, "pais": c.get("country") or c.get("country_code") or "",
+                    "lat": round(lat, 4), "lon": round(lon, 4), "tz": c.get("timezone") or "auto"})
+    return out
+
+
+async def fetch_weather(client: httpx.AsyncClient, s: Settings, city: dict | None = None) -> dict[str, Any]:
+    """Tempo de uma cidade ({nome, lat, lon, tz}); sem cidade, a do .env (Lowell, MA)."""
+    city = city or {"nome": s.city_name, "lat": s.latitude, "lon": s.longitude, "tz": s.timezone}
     params = {
-        "latitude": s.latitude,
-        "longitude": s.longitude,
-        "timezone": s.timezone,
+        "latitude": city["lat"],
+        "longitude": city["lon"],
+        "timezone": city.get("tz") or "auto",
         "current": "temperature_2m,apparent_temperature,relative_humidity_2m,"
-        "weather_code,wind_speed_10m",
+        "weather_code,wind_speed_10m,is_day",
         "daily": "weather_code,temperature_2m_max,temperature_2m_min,"
         "precipitation_probability_max,sunrise,sunset",
         "forecast_days": 3,
@@ -70,7 +93,9 @@ async def fetch_weather(client: httpx.AsyncClient, s: Settings) -> dict[str, Any
     r = await client.get(OPEN_METEO_URL, params=params, timeout=10)
     r.raise_for_status()
     data = r.json()
-    cur = data.get("current", {})
+    cur = data.get("current") or {}
+    if cur.get("temperature_2m") is None:
+        raise ValueError("clima sem dados")
     desc, icon = describe_weather(cur.get("weather_code"))
     daily = data.get("daily", {})
     days = []
@@ -89,13 +114,15 @@ async def fetch_weather(client: httpx.AsyncClient, s: Settings) -> dict[str, Any
             }
         )
     return {
-        "city": s.city_name,
+        "city": city["nome"],
         "temperature": cur.get("temperature_2m"),
         "feels_like": cur.get("apparent_temperature"),
         "humidity": cur.get("relative_humidity_2m"),
         "wind_kmh": cur.get("wind_speed_10m"),
         "description": desc,
         "icon": icon,
+        "code": cur.get("weather_code"),
+        "is_day": cur.get("is_day", 1) != 0,
         "days": days,
         "source": "Open-Meteo",
         "updated_at": _now_iso(),
@@ -141,6 +168,8 @@ async def fetch_crypto(client: httpx.AsyncClient, s: Settings) -> dict[str, Any]
             }
         )
     tether = data.get("tether") or {}
+    if not any(c["usd"] for c in coins):
+        raise ValueError("sem preços")
     return {
         "coins": coins,
         "usdt_brl": tether.get("brl"),
