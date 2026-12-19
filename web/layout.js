@@ -277,7 +277,18 @@ function setup() {
       const base = el.getBoundingClientRect();
       el.style.transform = `translate(${e.clientX - grab.x - base.left}px, ${e.clientY - grab.y - base.top}px) scale(1.04)`;
     };
+    // perto da borda de cima ou de baixo, a grade rola sozinha (no toque não há outro jeito de chegar lá)
+    let last = null;
+    const roll = setInterval(() => {
+      if (!moved || !last) return;
+      const g = grid.getBoundingClientRect(), edge = 50;
+      const dy = last.clientY > g.bottom - edge ? 12 : last.clientY < g.top + edge ? -12 : 0;
+      const y = grid.scrollTop;
+      if (dy) grid.scrollTop += dy;
+      if (grid.scrollTop !== y) move(last);
+    }, 16);
     const move = (e) => {
+      last = e;
       if (!moved && Math.hypot(e.clientX - ev.clientX, e.clientY - ev.clientY) < 6) return;
       if (!moved) { moved = true; el.classList.add("arrastando"); vibrate(8); }
       el.style.pointerEvents = "none";
@@ -294,6 +305,7 @@ function setup() {
       follow(e);
     };
     const up = () => {
+      clearInterval(roll);
       h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);
       for (const x of grid.querySelectorAll(".alvo")) x.classList.remove("alvo");
       if (!moved) return;
@@ -308,7 +320,7 @@ function setup() {
   // segurar meio segundo em qualquer widget entra no modo organizar (como na tela do celular)
   let press = null;
   grid.addEventListener("pointerdown", (ev) => {
-    if (document.body.classList.contains("editando") || ev.button > 0) return;
+    if (document.body.classList.contains("editando") || fullEl || ev.button > 0) return;
     if (ev.target.closest("button, a, input, select, svg, iframe, .w-tv, .w-cam")) return;
     const el = ev.target.closest("[data-w]");
     if (!el) return;
@@ -345,6 +357,7 @@ function confirmReset() {
   return false;
 }
 export function editMode(on) {
+  if (on && fullEl) expand(null); // em tela cheia, a barra de organizar esconderia o botão de fechar
   if (on && document.body.dataset.page !== "widgets") document.querySelector('.pager [data-page="widgets"]')?.click();
   document.body.classList.toggle("editando", on);
   $("edit-bar").hidden = !on;
