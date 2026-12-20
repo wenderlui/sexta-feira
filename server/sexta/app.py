@@ -88,13 +88,24 @@ class ClientLog(BaseModel):
     msg: str
 
 
+class ClimaIn(BaseModel):
+    id: str = Field(max_length=120)
+    fase: str = Field(pattern="^(inicio|fim|cancelado|vigor)$")
+    rotulo: str = Field(default="", max_length=80)
+    icone: str = Field(default="", max_length=8)
+    oficial: bool = False
+    inicio: str | None = Field(default=None, max_length=40)
+    fim: str | None = Field(default=None, max_length=40)
+
+
 class InboxIn(BaseModel):
     texto: str = Field(default="", max_length=4000)
     de: str = Field(default="", max_length=60)
     link: str = Field(default="", max_length=500)
     imagem: str | None = Field(default=None, max_length=8_000_000)  # JPEG/PNG em base64
-    tipo: str = Field(default="nota", pattern="^(nota|lembrete|link|foto|compra|alerta)$")
+    tipo: str = Field(default="nota", pattern="^(nota|lembrete|link|foto|compra|alerta|clima|cripto)$")
     fixar: bool = False
+    clima: ClimaIn | None = None  # alerta de clima do bot: começo e fim do evento
 
 
 class WalletIn(BaseModel):
@@ -985,7 +996,8 @@ def create_app(
         if body.link and not body.link.startswith(("http://", "https://")):
             raise HTTPException(status_code=422, detail="O link precisa começar com http:// ou https://")
         tipo = body.tipo if body.tipo != "nota" else ("foto" if jpeg else "link" if body.link and not body.texto else "nota")
-        item = inbox.add(body.texto, body.de, body.link, jpeg, tipo, body.fixar)
+        item = inbox.add(body.texto, body.de, body.link, jpeg, tipo, body.fixar,
+                         body.clima.model_dump() if body.clima else None)
         logging.getLogger("sexta").info("Recado de %s: %s", item["de"] or "?", item["texto"][:80])
         return item
 
@@ -993,6 +1005,11 @@ def create_app(
     async def inbox_list(limit: int = 30):
         items = inbox.items[-max(1, min(limit, 100)):]
         return {"items": list(reversed(items))}
+
+    @app.get("/api/clima/alertas")
+    async def weather_alerts():
+        """Chuva, neve, vento forte… que o bot avisou e ainda não passou (aparece no bloco do tempo)."""
+        return {"alertas": inbox.weather_alerts()}
 
     @app.get("/api/inbox/token")
     async def inbox_token():

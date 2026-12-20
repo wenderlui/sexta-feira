@@ -52,3 +52,25 @@ test("ponto mais próximo", () => {
   assert.deepEqual(nearestAt([[0, 1], [10, 2], [20, 3]], 12), [10, 2]);
   assert.equal(nearestAt([], 1), null);
 });
+
+import { weatherAlertLine, noteTitle } from "../painel-format.js";
+
+test("linha do alerta de clima", () => {
+  const now = new Date("2026-12-20T15:00:00");
+  const a = weatherAlertLine({ rotulo: "Chuva", icone: "🌧️", inicio: "2026-12-20T15:30:00", fim: "2026-12-20T18:00:00" }, now);
+  assert.deepEqual(a, { icon: "🌧️", title: "Chuva", period: "15:30–18:00", when: "em 30 min", now: false, official: false });
+  const b = weatherAlertLine({ rotulo: "Neve", inicio: "2026-12-20T14:00:00", fim: "2026-12-20T16:20:00" }, now);
+  assert.equal(b.period, "até 16:20");
+  assert.equal(b.when, "para em 1 h 20 min");
+  assert.equal(b.now, true);
+  const c = weatherAlertLine({ rotulo: "Alerta de tempestade de neve", oficial: true, inicio: "2026-12-21T09:00:00", fim: null }, now);
+  assert.equal(c.icon, "⚠️");
+  assert.equal(c.period, "amanhã 09:00");
+  assert.equal(c.when, "em 18 h");
+});
+
+test("título do aviso na tela", () => {
+  assert.equal(noteTitle({ tipo: "clima" }), "ALERTA DE CLIMA");
+  assert.equal(noteTitle({ tipo: "cripto", de: "Cripto" }), "ALERTA DE CRIPTO");
+  assert.equal(noteTitle({ tipo: "nota", de: "Rafaela" }), "RECADO DE RAFAELA");
+});

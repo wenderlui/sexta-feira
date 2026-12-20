@@ -1,7 +1,7 @@
 // Painel novo: dólar, câmeras, carro, cartas (Pokémon e Lorcana) e recados do celular.
 // Os dados vêm do PC: o carro, as câmeras Blink e as coleções chegam pelo bot do WhatsApp.
 import { formatMoney, formatChange, formatTime } from "./format.js";
-import { timeAgo, carSummary, brl } from "./painel-format.js";
+import { timeAgo, carSummary, brl, noteTitle } from "./painel-format.js";
 
 const $ = (id) => document.getElementById(id);
 const sexta = window.sexta;
@@ -232,7 +232,8 @@ function renderInbox() {
 }
 function showNote(n) {
   shownNote = n.id;
-  $("note-title").textContent = `RECADO${n.de ? ` DE ${n.de.toUpperCase()}` : ""} · ${timeAgo(n.quando)}`;
+  $("note-title").textContent = `${noteTitle(n)} · ${timeAgo(n.quando)}`;
+  $("note-banner").dataset.tipo = n.tipo || "nota";
   $("note-text").textContent = n.texto || "";
   $("note-link").hidden = !n.link; $("note-link").href = n.link || "#"; $("note-link").textContent = n.link ? "abrir link" : "";
   $("note-photo").hidden = !n.foto;
@@ -258,7 +259,9 @@ function listen() {
     const n = JSON.parse(ev.data);
     notes = [n, ...notes.filter((x) => x.id !== n.id)];
     renderInbox();
-    sexta.speak?.(n.foto && !n.texto ? "Chegou uma foto no painel." : `Recado${n.de ? ` de ${n.de}` : ""}: ${n.texto || "um link"}`);
+    if (n.clima) window.dispatchEvent(new CustomEvent("sexta:clima", { detail: n.clima }));
+    if (n.tipo === "clima" || n.tipo === "cripto") sexta.speak?.(n.texto.replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, "").replace(/\(.*?Meteorologia.*?\)/, "").trim());
+    else sexta.speak?.(n.foto && !n.texto ? "Chegou uma foto no painel." : `Recado${n.de ? ` de ${n.de}` : ""}: ${n.texto || "um link"}`);
   });
   for (const t of ["recado_mudou", "recado_apagado"]) es.addEventListener(t, () => loadInbox());
   es.addEventListener("alerta", () => loadCameras());
