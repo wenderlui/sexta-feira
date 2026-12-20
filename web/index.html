@@ -116,6 +116,23 @@
       <h2 id="wcam-title"><span>CÂMERAS</span> <em id="w-cams-meta"></em></h2>
       <div class="w-cams-grid" id="w-cams"></div>
     </section>
+    <section class="panel w-sexta" data-w="sexta" aria-labelledby="wsx-title">
+      <h2 id="wsx-title"><span>SEXTA-FEIRA</span> <em id="w-face-meta"></em></h2>
+      <div class="w-face" id="w-face" role="img" aria-label="Rosto da Sexta-feira"></div>
+      <p class="w-face-say" id="w-face-say" aria-live="polite"></p>
+    </section>
+    <section class="panel w-dia" data-w="dia" aria-labelledby="wd-title">
+      <h2 id="wd-title"><span>MEU DIA</span> <em id="w-dia-meta"></em></h2>
+      <div class="w-dia" id="w-dia"><p class="muted">Carregando…</p></div>
+      <form class="w-shop-add" id="w-shop-add" autocomplete="off">
+        <input id="w-shop-q" maxlength="200" placeholder="Pôr na lista de compras: leite, pão…" aria-label="Itens para a lista de compras">
+        <button type="submit" class="btn">＋</button>
+      </form>
+    </section>
+    <section class="panel w-enc" data-w="encomendas" aria-labelledby="we-title">
+      <h2 id="we-title"><span>ENCOMENDAS</span> <em id="w-enc-meta"></em></h2>
+      <div class="w-enc" id="w-enc"><p class="muted">Carregando…</p></div>
+    </section>
   </main>
 
   <div class="note-banner" id="note-banner" role="status" hidden>
@@ -267,6 +284,7 @@
         <button role="tab" aria-selected="false" data-tab="tab-carteira">CARTEIRA</button>
         <button role="tab" aria-selected="false" data-tab="tab-recados">RECADOS</button>
         <button role="tab" aria-selected="false" data-tab="tab-voz">VOZ</button>
+        <button role="tab" aria-selected="false" data-tab="tab-memoria">MEMÓRIA</button>
         <button role="tab" aria-selected="false" data-tab="tab-saude">SAÚDE</button>
         <button role="tab" aria-selected="false" data-tab="tab-sobre">DADOS</button>
       </div>
@@ -363,6 +381,21 @@
             <div class="field"><span></span><span class="saved-note" id="voice-saved" role="status"></span></div>
           </form>
         </section>
+        <section id="tab-memoria" role="tabpanel" hidden>
+          <h3 class="set-h">O QUE A SEXTA LEMBRA</h3>
+          <p class="muted" id="mem-stats">Carregando…</p>
+          <form class="mem-add" id="mem-add" autocomplete="off">
+            <input id="mem-texto" maxlength="400" placeholder="Ensinar algo: ex.: A Rafaela não come carne vermelha" aria-label="Nova lembrança">
+            <select id="mem-pessoa" aria-label="Sobre quem"></select>
+            <select id="mem-tipo" aria-label="Tipo"></select>
+            <button type="submit" class="btn">GUARDAR</button>
+          </form>
+          <div class="mem-filter"><input id="mem-q" type="search" placeholder="Procurar na memória" aria-label="Procurar na memória">
+            <label class="set-check"><input type="checkbox" id="mem-off"> mostrar desligadas</label></div>
+          <ul class="mem-list" id="mem-list"></ul>
+          <p class="muted">Ela aprende sozinha com as conversas (iPad e WhatsApp) e toda noite às 21h30 pergunta no WhatsApp se
+            o que aprendeu está certo. Senhas, cartões, CPF e chaves ela nunca guarda. Tudo fica só no PC (data\memoria.db).</p>
+        </section>
         <section id="tab-saude" role="tabpanel" hidden>
           <h3 class="set-h">SAÚDE DO SISTEMA</h3>
           <p class="muted" id="saude-geral">Conferindo…</p>
@@ -389,5 +422,7 @@
   <script type="module" src="layout.js"></script>
   <script type="module" src="widgets.js"></script>
   <script type="module" src="weather-bg.js"></script>
+  <script type="module" src="dia.js"></script>
+  <script type="module" src="rosto.js"></script>
 </body>
 </html>

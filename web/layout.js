@@ -4,7 +4,8 @@ const KEY = "sexta.layout.v1";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-export const NAMES = { tempo: "Tempo · Dólar", carro: "Carro", news: "Notícias", cripto: "Carteira cripto", cams: "Câmeras" };
+export const NAMES = { tempo: "Tempo · Dólar", carro: "Carro", news: "Notícias", cripto: "Carteira cripto", cams: "Câmeras",
+  sexta: "Sexta-feira (rosto)", dia: "Meu dia", encomendas: "Encomendas" };
 // tamanhos numa grade de 12 colunas e linhas de meia tela: − e + mudam a largura, ↕ a altura
 export const WIDTHS = [3, 4, 5, 6, 8, 12];
 export const SIZES = [1, 2].flatMap((h) => WIDTHS.map((w) => [w, h]));
@@ -12,6 +13,7 @@ export const DEFAULT = {
   list: [
     { id: "tempo", w: 4, h: 1 }, { id: "carro", w: 3, h: 1 }, { id: "news", w: 5, h: 1 },
     { id: "cripto", w: 6, h: 1 }, { id: "cams", w: 6, h: 1 },
+    { id: "sexta", w: 4, h: 1 }, { id: "dia", w: 5, h: 1 }, { id: "encomendas", w: 3, h: 1 },
   ],
   opts: {
     cripto: { patrimonio: "normal", alocacao: "normal", grafico: "pequeno", moedas: "normal", defi: "normal", trade: "normal",

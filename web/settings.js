@@ -48,7 +48,7 @@ function showTab(id) {
   for (const p of modal.querySelectorAll("[role=tabpanel]")) p.hidden = p.id !== id;
   try { localStorage.setItem(TAB_KEY, id); } catch { /* ok */ }
   ({ "tab-casa": loadDevices, "tab-conexoes": loadConnections, "tab-cameras": loadCameras,
-     "tab-recados": loadRecados, "tab-voz": loadVoice, "tab-saude": loadSaude, "tab-sobre": loadData })[id]?.();
+     "tab-recados": loadRecados, "tab-voz": loadVoice, "tab-saude": loadSaude, "tab-memoria": loadMemoria, "tab-sobre": loadData })[id]?.();
 }
 for (const b of modal.querySelectorAll(".tabs [role=tab]")) b.addEventListener("click", () => showTab(b.dataset.tab));
 
@@ -295,4 +295,63 @@ $("saude-backup")?.addEventListener("click", async (ev) => {
   try { const r = await api("/api/saude/backup", { method: "POST" }); b.textContent = `FEITA: ${r.arquivo}`; loadSaude(); }
   catch (e) { b.textContent = `FALHOU: ${e.message}`; }
   finally { setTimeout(() => { b.disabled = false; b.textContent = "FAZER CÓPIA AGORA"; }, 4000); }
+});
+
+// ---------- Memória ----------
+const TIPO_NOME = { fato: "Fato", preferencia: "Gosto", pessoa: "Pessoa", rotina: "Rotina", objetivo: "Objetivo", evento: "Acontecimento", casa: "Casa" };
+let memTimer = 0;
+async function loadMemoria() {
+  const q = $("mem-q").value.trim(), off = $("mem-off").checked;
+  try {
+    const r = await api(`/api/memoria?q=${encodeURIComponent(q)}&desligadas=${off}`);
+    const s = r.estatisticas;
+    $("mem-stats").textContent = `${s.ativas} lembranças ativas (${s.confirmadas} confirmadas por vocês)` +
+      (s.total && !s.com_significado ? " · busca só por palavras: falta baixar o modelo de significado no Ollama" : "");
+    if (!$("mem-pessoa").options.length) {
+      $("mem-pessoa").replaceChildren(...r.pessoas.map((p) => el("option", { value: p }, p === "casa" ? "Casa (todos)" : p)));
+      $("mem-tipo").replaceChildren(...r.tipos.map((t) => el("option", { value: t }, TIPO_NOME[t] || t)));
+    }
+    $("mem-list").replaceChildren(...(r.memorias.length ? r.memorias.map(memRow) : [el("li", { class: "muted" }, q ? "Nada encontrado." : "Ainda não aprendeu nada. Converse com ela!")]));
+  } catch (e) { $("mem-stats").textContent = `Não consegui ler a memória: ${e.message}`; }
+}
+function memRow(m) {
+  const quando = new Date(m.criado * 1000).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  const txt = el("span", { class: "mem-txt" }, m.texto);
+  const edit = el("button", { type: "button", class: "btn btn-sm", title: "Corrigir o texto", onclick: () => {
+    const inp = el("input", { value: m.texto, maxlength: "400", "aria-label": "Corrigir lembrança" });
+    txt.replaceWith(inp); inp.focus();
+    const done = async () => {
+      const v = inp.value.trim();
+      if (v && v !== m.texto) { try { await api(`/api/memoria/${m.id}`, { method: "PATCH", body: JSON.stringify({ texto: v }) }); } catch (e) { alertRow(li, e.message); } }
+      loadMemoria();
+    };
+    inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") done(); if (ev.key === "Escape") loadMemoria(); });
+    inp.addEventListener("blur", done);
+  } }, "✎");
+  const toggle = el("button", { type: "button", class: "btn btn-sm", title: m.ativo ? "Desligar (ela deixa de usar)" : "Religar",
+    onclick: async () => { await api(`/api/memoria/${m.id}`, { method: "PATCH", body: JSON.stringify({ ativo: !m.ativo }) }).catch(() => {}); loadMemoria(); } },
+    m.ativo ? "Ⅱ" : "▶");
+  const del = el("button", { type: "button", class: "btn btn-sm danger", title: "Apagar para sempre", onclick: async (ev) => {
+    const b = ev.currentTarget;
+    if (!b.classList.contains("armed")) { b.classList.add("armed"); b.textContent = "APAGAR?"; setTimeout(() => { b.classList.remove("armed"); b.textContent = "🗑"; }, 3000); return; }
+    await api(`/api/memoria/${m.id}`, { method: "DELETE" }).catch(() => {}); loadMemoria();
+  } }, "🗑");
+  const li = el("li", { class: `mem-item${m.ativo ? "" : " off"}` },
+    el("div", {}, txt, el("small", {}, `${m.pessoa === "casa" ? "Casa" : m.pessoa} · ${TIPO_NOME[m.tipo] || m.tipo} · ${quando}${m.confirmado ? " · ✓ confirmada" : ""}${m.fonte ? ` · ${m.fonte}` : ""}`)),
+    el("div", { class: "mem-btns" }, edit, toggle, del));
+  return li;
+}
+function alertRow(li, msg) { li.append(el("small", { class: "danger" }, msg)); }
+$("mem-q")?.addEventListener("input", () => { clearTimeout(memTimer); memTimer = setTimeout(loadMemoria, 300); });
+$("mem-off")?.addEventListener("change", loadMemoria);
+$("mem-add")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const texto = $("mem-texto").value.trim();
+  if (!texto) return;
+  try {
+    const r = await api("/api/memoria", { method: "POST", body: JSON.stringify({ texto, pessoa: $("mem-pessoa").value, tipo: $("mem-tipo").value }) });
+    $("mem-texto").value = "";
+    $("mem-stats").textContent = { nova: "Guardado.", igual: "Isso ela já sabia.", atualizou: "Atualizado (a antiga foi desligada)." }[r.acao] || "";
+    setTimeout(loadMemoria, 900);
+  } catch (e) { $("mem-stats").textContent = e.message; }
 });

@@ -260,6 +260,7 @@ function listen() {
     notes = [n, ...notes.filter((x) => x.id !== n.id)];
     renderInbox();
     if (n.clima) window.dispatchEvent(new CustomEvent("sexta:clima", { detail: n.clima }));
+    window.dispatchEvent(new CustomEvent("sexta:recado", { detail: n })); // o rosto reage, widgets atualizam
     if (n.tipo === "clima" || n.tipo === "cripto") sexta.speak?.(n.texto.replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, "").replace(/\(.*?Meteorologia.*?\)/, "").trim());
     else sexta.speak?.(n.foto && !n.texto ? "Chegou uma foto no painel." : `Recado${n.de ? ` de ${n.de}` : ""}: ${n.texto || "um link"}`);
   });
