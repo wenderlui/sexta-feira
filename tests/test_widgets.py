@@ -312,3 +312,44 @@ def test_news_region_failure_retries_sooner(client, upstream):
         assert d["cached"] is False and d["regioes"][0]["itens"] and calls["n"] == 2
     finally:
         news.fetch_news = orig
+
+
+def _row(t, fuel, km=None):
+    return {"t": t, "fuel": fuel, "km": km}
+
+
+def test_fuel_ignores_bad_bluelink_reading_and_noise():
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("America/New_York")
+    rows = [
+        _row("2026-12-16T22:00:00-05:00", 60),
+        _row("2026-12-17T08:00:00-05:00", 59.5),  # ruído (menos de 1%)
+        _row("2026-12-17T09:00:00-05:00", 60),    # volta: não é abastecimento
+        _row("2026-12-17T10:00:00-05:00", 20),    # leitura solta do Bluelink
+        _row("2026-12-17T11:00:00-05:00", 58),
+        _row("2026-12-17T18:00:00-05:00", 55),
+    ]
+    d = day_usage(rows, datetime(2026, 12, 17, 12, tzinfo=tz), tz, 71.2, 3.4)
+    assert d["pct"] == 5.0  # 60 → 55, sem contar o 20 nem o vai-e-volta
+
+
+def test_fuel_weekly_average_refuels_and_forecast():
+    from zoneinfo import ZoneInfo
+    from sexta.fuel import forecast
+    tz = ZoneInfo("America/New_York")
+    rows, level = [], 90.0
+    for day in range(10, 20):  # 5% por dia, abastece no dia 15
+        if day == 15:
+            rows.append(_row(f"2026-12-{day}T07:00:00-05:00", level))
+            level = 95.0
+        rows.append(_row(f"2026-12-{day}T08:00:00-05:00", level))
+        level -= 5
+        rows.append(_row(f"2026-12-{day}T20:00:00-05:00", level))
+    s = summary(rows, "America/New_York", 71.2, 3.4, now=datetime(2026, 12, 20, 9, tzinfo=tz))
+    assert s["media_7d"]["dias"] == 7
+    assert abs(s["media_7d"]["litros_dia"] - 0.05 * 71.2) < 0.05
+    assert len(s["abastecimentos"]) == 1 and s["abastecimentos"][0]["para_pct"] == 95.0
+    assert s["previsao"]["quando"] == "em 10 dias"  # tanque em 70%: (70 - 15) / 5% por dia
+    assert forecast(19, 3.56, 71.2)["quando"] == "hoje"      # (19-15)% = 2,8 L: menos de 1 dia
+    assert forecast(22, 3.56, 71.2)["quando"] == "amanhã"
+    assert forecast(12, None, 71.2)["quando"] == "hoje"

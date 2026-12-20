@@ -1522,3 +1522,7 @@ body.editando .w-expbtn, body.editando .w-optbtn { visibility: hidden; }
 body.editando .page-dots { display: none; }
 html[data-theme="claro"] .page-dots i { background: rgba(0,0,0,0.2); }
 .widgets.tem-full { z-index: 50; }
+
+/* carro: dica de quando abastecer */
+.car-fuel-tip { margin: .25rem 0 0; font-size: .78rem; opacity: .85; }
+.car-fuel-tip.warn { color: var(--warn, #ffb020); opacity: 1; font-weight: 600; }
