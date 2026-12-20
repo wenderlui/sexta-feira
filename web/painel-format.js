@@ -65,3 +65,29 @@ export function nearestAt(points, t) {
   for (const p of points || []) if (!best || Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
   return best;
 }
+
+/** Alerta de clima (vindo do bot) → linha curta do bloco do tempo: "Chuva · 16:00–18:00 · em 25 min". */
+export function weatherAlertLine(a = {}, now = new Date()) {
+  const hm = (iso) => {
+    const d = new Date(iso);
+    if (!iso || Number.isNaN(d.getTime())) return "";
+    const t = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    const amanha = new Date(now); amanha.setDate(amanha.getDate() + 1);
+    return d.toDateString() === now.toDateString() ? t : d.toDateString() === amanha.toDateString() ? `amanhã ${t}` : `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${t}`;
+  };
+  const ini = a.inicio ? new Date(a.inicio) : null;
+  const fim = a.fim ? new Date(a.fim) : null;
+  const min = (d) => Math.max(1, Math.round((d - now) / 60000));
+  const falta = (d) => { const m = min(d); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
+  const ja = ini && ini <= now;
+  const periodo = ja ? (fim ? `até ${hm(a.fim)}` : "agora") : `${hm(a.inicio)}${fim ? `–${hm(a.fim)}` : ""}`;
+  const quando = ja ? (fim ? `para em ${falta(fim)}` : "agora") : ini ? `em ${falta(ini)}` : "";
+  return { icon: a.icone || (a.oficial ? "⚠️" : "🌧️"), title: a.rotulo || "Alerta de clima", period: periodo, when: quando, now: Boolean(ja), official: Boolean(a.oficial) };
+}
+
+/** Título do aviso grande na tela, conforme o tipo do recado. */
+export function noteTitle(n = {}) {
+  if (n.tipo === "clima") return "ALERTA DE CLIMA";
+  if (n.tipo === "cripto") return "ALERTA DE CRIPTO";
+  return `RECADO${n.de ? ` DE ${String(n.de).toUpperCase()}` : ""}`;
+}

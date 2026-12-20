@@ -622,6 +622,27 @@ body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .note-banner b { display: block; color: #c9ffe9; font-family: var(--head); font-size: 0.62rem; letter-spacing: 0.14em; margin-bottom: 2px; }
 .note-banner span { font-size: 1rem; word-break: break-word; }
 .note-banner a { display: block; color: var(--cyan-soft); font-size: 0.85rem; margin-top: 2px; }
+/* Alertas automáticos do bot: clima em âmbar, cripto na cor do tema */
+.note-banner[data-tipo="clima"] { border-color: rgba(255, 181, 71, 0.75); background: linear-gradient(180deg, rgba(255,255,255,0.10), transparent 40%), rgba(40, 24, 4, 0.78);
+  box-shadow: 0 0 30px rgba(255, 181, 71, 0.35), inset 0 1px 0 rgba(255,255,255,0.2); }
+.note-banner[data-tipo="clima"] b { color: var(--amber); }
+.note-banner[data-tipo="cripto"] { border-color: var(--line-strong); box-shadow: 0 0 30px rgba(var(--accent-rgb), 0.35), inset 0 1px 0 rgba(255,255,255,0.2); }
+.note-banner[data-tipo="cripto"] b { color: var(--cyan); }
+.w-alertas { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; }
+.w-alertas[hidden] { display: none; }
+.w-alertas li { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "i t q" "i p q"; column-gap: 8px; align-items: center;
+  padding: 5px 10px; border-radius: 12px; border: 1px solid rgba(255, 181, 71, 0.45); background: rgba(255, 181, 71, 0.10); font-size: 0.82rem; }
+.w-alertas li > span:first-child { grid-area: i; font-size: 1.25rem; }
+.w-alertas b { grid-area: t; color: var(--amber); font-weight: 600; }
+.w-alertas .w-al-per { grid-area: p; color: var(--muted); font-size: 0.74rem; }
+.w-alertas em { grid-area: q; font-style: normal; font-family: var(--head); font-size: 0.6rem; letter-spacing: 0.08em; color: var(--amber); text-transform: uppercase; }
+.w-alertas li.now { animation: w-al-pulse 2.4s ease-in-out infinite; }
+.w-alertas li.official { border-color: rgba(255, 92, 122, 0.6); background: rgba(255, 92, 122, 0.12); }
+.w-alertas li.official b, .w-alertas li.official em { color: var(--down); }
+@keyframes w-al-pulse { 50% { box-shadow: 0 0 14px rgba(255, 181, 71, 0.45); } }
+@media (prefers-reduced-motion: reduce) { .w-alertas li.now { animation: none; } }
+html[data-theme="claro"] .w-alertas li { background: rgba(255, 160, 40, 0.14); }
+html[data-theme="claro"] .w-alertas b, html[data-theme="claro"] .w-alertas em { color: #9a5a00; }
 .token-row { display: flex; gap: 8px; } .token-row input { flex: 1; }
 /* Câmeras grandes preenchem o painel (2 por linha; com mais de 4, rola) */
 @media (orientation: landscape) and (min-width: 1000px) {

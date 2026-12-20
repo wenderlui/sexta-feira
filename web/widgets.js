@@ -1,7 +1,7 @@
 // Tela PAINEL em widgets (esboço do Wender): em cima Tempo+Dólar, Carro (gasto de ontem) e
 // Notícias (Lowell e Bebedouro); embaixo Cripto 7 dias + carteira e as câmeras Sala e Quarto.
 import { formatMoney, formatChange, formatTime, weekdayShort } from "./format.js";
-import { timeAgo, carSummary, chartModel, nearestAt, brl } from "./painel-format.js";
+import { timeAgo, carSummary, chartModel, nearestAt, brl, weatherAlertLine } from "./painel-format.js";
 import { weatherSvg, weatherKind } from "./weather-anim.js";
 
 const $ = (id) => document.getElementById(id);
@@ -59,6 +59,26 @@ async function loadWeather() {
   }
   renderWeather();
 }
+// Alertas de clima do bot (chuva, neve, vento forte…): faixa no bloco do tempo até o evento passar
+let weatherAlerts = [];
+function renderWeatherAlerts() {
+  const box = $("w-alertas");
+  if (!box) return;
+  const now = new Date();
+  const ativos = weatherAlerts.filter((a) => !a.fim || new Date(a.fim) > now).slice(0, 3);
+  box.hidden = !ativos.length;
+  box.innerHTML = ativos.map((a) => {
+    const l = weatherAlertLine(a, now);
+    return `<li class="${l.now ? "now" : ""}${l.official ? " official" : ""}" title="${esc(a.texto || "")}"><span aria-hidden="true">${esc(l.icon)}</span>
+      <b>${esc(l.title)}</b><span class="w-al-per">${esc(l.period)}</span><em>${esc(l.when)}</em></li>`;
+  }).join("");
+}
+async function loadWeatherAlerts() {
+  try { weatherAlerts = (await api("/api/clima/alertas")).alertas || []; } catch { weatherAlerts = []; }
+  renderWeatherAlerts();
+}
+window.addEventListener("sexta:clima", () => loadWeatherAlerts());
+
 async function loadFx() {
   try {
     const d = await api("/api/usdbrl");
@@ -499,11 +519,13 @@ window.addEventListener("sexta:layout", (e) => {
 window.addEventListener("sexta:theme", () => { if (L().opt("cripto").fonte === "tradingview") drawChart(); });
 
 // ---------------- Inicialização ----------------
-function loadAll() { loadWeather(); loadFx(); loadCar(); loadNews(); loadChart(); loadWallet(); loadCams(); }
+function loadAll() { loadWeather(); loadWeatherAlerts(); loadFx(); loadCar(); loadNews(); loadChart(); loadWallet(); loadCams(); }
 window.addEventListener("sexta:page", (e) => { if (e.detail === "widgets") { loadAll(); } });
 loadAll();
 every(loadWeather, 1800, 2);
 every(loadFx, 1800, 2);
+every(loadWeatherAlerts, 300);
+setInterval(renderWeatherAlerts, 60000); // "em 25 min" anda sozinho
 every(loadCar, 600, 3); // trava e autonomia; o gasto de ontem só muda uma vez por dia
 (function carDaily() {
   const next = new Date(); next.setHours(24, 5, 0, 0); // 00:05 do dia seguinte
