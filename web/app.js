@@ -430,6 +430,16 @@ function every(fn, baseSec, nightFactor = 1) {
   setTimeout(tick, baseSec * 1000 * (isNight() ? nightFactor : 1));
 }
 
+// Noite para a cripto: das 22h às 6h.
+export function cryptoDelay(date = new Date(), daySec = 30, nightSec = 1800) {
+  const h = date.getHours();
+  return (h >= 22 || h < 6 ? nightSec : daySec) * 1000;
+}
+function everyCrypto(fn) {
+  const tick = () => { if (document.visibilityState === "visible") fn(); setTimeout(tick, cryptoDelay()); };
+  setTimeout(tick, cryptoDelay());
+}
+
 async function start() {
   startBackground();
   boot();
@@ -450,7 +460,8 @@ async function start() {
   // Atualiza conforme o horário e a necessidade: de madrugada bem menos, e nada com a tela apagada.
   // Relógio em tempo real; o resto a cada 30 min a 1 h (o dobro de madrugada).
   every(() => load("weather", "/api/weather", renderWeather), refresh.weather, 2);
-  every(() => load("crypto", "/api/crypto", renderCrypto), refresh.crypto, 2);
+  // Cripto: a cada 30 s com a tela ligada; das 22h às 6h, a cada 30 min; nada com a tela apagada.
+  everyCrypto(() => load("crypto", "/api/crypto", renderCrypto));
   every(() => load("usdtbrl", "/api/usdtbrl", renderUsdt), refresh.usdtbrl, 2);
   every(() => load("system", "/api/system", renderSystem), 60, 5);
   every(loadAssistant, 300, 2);

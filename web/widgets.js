@@ -536,7 +536,22 @@ every(loadCar, 600, 3); // trava e autonomia; o gasto de ontem só muda uma vez 
 })();
 every(loadNews, 1800, 4);
 every(loadChart, 1800, 2);
-every(loadWallet, 300, 3); // saldos, Aave e pools a cada 5 min (o PC guarda por 10)
+// Carteira (preços): 30 s com a tela ligada, 30 min das 22h às 6h. Saldos, Aave e pools o PC guarda por 10 min.
+(function walletLoop() {
+  const delay = () => { const h = new Date().getHours(); return (h >= 22 || h < 6 ? 1800 : 30) * 1000; };
+  const tick = async () => {
+    if (visible() && !document.body.classList.contains("editando")) {
+      // guarda a rolagem do quadro: atualizar a cada 30 s não pode pular a lista para o topo
+      const card = $("w-wallet").closest("[data-w]") || $("w-wallet");
+      const pos = [card, ...card.querySelectorAll("*")].map((e, i) => [i, e.scrollTop]).filter(([, t]) => t > 0);
+      await loadWallet();
+      const all = [card, ...card.querySelectorAll("*")];
+      for (const [i, t] of pos) if (all[i]) all[i].scrollTop = t;
+    }
+    setTimeout(tick, delay());
+  };
+  setTimeout(tick, delay());
+})();
 every(loadCams, 120, 5);
 every(refreshCamImages, 60, 5);
 document.addEventListener("visibilitychange", () => { if (visible()) loadAll(); });

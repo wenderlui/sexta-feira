@@ -51,7 +51,7 @@ class Settings:
     coins: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_COINS))
     coingecko_api_key: str | None = None
     weather_ttl: int = 3600
-    crypto_ttl: int = 1800
+    crypto_ttl: int = 30           # o iPad decide o ritmo: 30 s com a tela ligada, 30 min à noite
     usdtbrl_ttl: int = 1800
     tcg_ttl: int = 1800           # coleções de cartas (o bot recalcula a cada 10 min)
     car_ttl: int = 300            # carro: último estado que ele mandou (não acorda o carro)
@@ -61,6 +61,8 @@ class Settings:
     news_regions: str | None = None
     chart_ttl: int = 3600
     wallet_ttl: int = 600          # saldos dos endereços da carteira
+    aave_warn: float = 1.5         # fator de saúde da Aave: abaixo disso avisa (atenção)
+    aave_danger: float = 1.2       # abaixo disso avisa de novo (perigo de liquidação)
     camera_refresh: int = 60      # o iPad recarrega a foto das câmeras a cada N s
     camera_snap: int = 3600       # foto nova das câmeras do painel a cada N s (0 = desliga); não vai para o WhatsApp
     ollama_url: str = "http://127.0.0.1:11434"
@@ -95,6 +97,8 @@ class Settings:
             news_regions=env.get("SEXTA_NEWS") or None,
             chart_ttl=int(env.get("SEXTA_CHART_TTL", cls.chart_ttl)),
             wallet_ttl=int(env.get("SEXTA_WALLET_TTL", cls.wallet_ttl)),
+            aave_warn=float(env.get("SEXTA_AAVE_AVISO", cls.aave_warn)),
+            aave_danger=float(env.get("SEXTA_AAVE_PERIGO", cls.aave_danger)),
             camera_refresh=int(env.get("SEXTA_CAMERA_REFRESH", cls.camera_refresh)),
             camera_snap=int(env.get("SEXTA_CAMERA_SNAP", cls.camera_snap)),
             ollama_url=env.get("OLLAMA_URL", cls.ollama_url).rstrip("/"),

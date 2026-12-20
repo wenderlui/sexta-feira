@@ -25,9 +25,9 @@ class Bot:
     def _h(self) -> dict:
         return {"X-Painel-Token": self.token}
 
-    async def _req(self, method: str, path: str, timeout: float = 20) -> httpx.Response:
+    async def _req(self, method: str, path: str, timeout: float = 20, body: dict | None = None) -> httpx.Response:
         try:
-            r = await self.client.request(method, f"{self.url}{path}", headers=self._h(), timeout=timeout)
+            r = await self.client.request(method, f"{self.url}{path}", headers=self._h(), timeout=timeout, json=body)
         except httpx.HTTPError as exc:
             raise BotError(f"o bot não respondeu ({exc.__class__.__name__}). Ele está ligado?") from exc
         if r.status_code == 401:
@@ -40,8 +40,8 @@ class Bot:
             raise BotError(detail or f"o bot respondeu {r.status_code}")
         return r
 
-    async def json(self, path: str, method: str = "GET", timeout: float = 20) -> dict[str, Any]:
-        r = await self._req(method, path, timeout)
+    async def json(self, path: str, method: str = "GET", timeout: float = 20, body: dict | None = None) -> dict[str, Any]:
+        r = await self._req(method, path, timeout, body)
         try:
             data = r.json()
         except ValueError:
@@ -55,6 +55,15 @@ class Bot:
         if not data.startswith(b"\xff\xd8"):  # começo de todo JPEG
             raise BotError("o bot não mandou uma foto")
         return data
+
+    async def avisar(self, texto: str, para: str = "donos") -> dict:
+        """Manda uma mensagem no WhatsApp dos donos (CASA_NUMEROS) ou de uma pessoa pelo nome."""
+        return await self.json("/avisar", "POST", 20, {"texto": texto, "para": para})
+
+    async def perguntar(self, texto: str, pergunta_id: str, para: str = "donos", validade_min: int = 60) -> dict:
+        """Pergunta sim/não no WhatsApp. A resposta volta para POST /api/resposta da Sexta."""
+        return await self.json("/perguntar", "POST", 20, {"texto": texto, "id": pergunta_id, "para": para,
+                                                           "validade_min": validade_min})
 
     async def check(self) -> str:
         s = await self.json("/saude")

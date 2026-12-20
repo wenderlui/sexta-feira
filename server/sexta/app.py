@@ -27,6 +27,7 @@ from .cameras import Alerts, Watchman
 from .inbox import Inbox
 from . import market, news as news_mod
 from .fuel import FuelLog, summary as fuel_summary
+from . import vigias
 from .bot import BotError
 import base64
 import binascii
@@ -237,6 +238,52 @@ def create_app(
                 logging.getLogger("sexta").info("Câmeras sem foto nova agora: %s", exc)
             await asyncio.sleep(settings.camera_snap)
 
+    vstate = vigias.VigiaState(store.path.parent / "vigias.json")
+
+    async def notify(texto: str, tipo: str = "aviso", whatsapp: bool = True, de: str = "Sexta-feira",
+                     para: str = "donos") -> dict:
+        """Avisa na tela do iPad (recado) e, se pedir, no WhatsApp dos donos pelo bot."""
+        item = inbox.add(texto, de, kind=tipo)
+        sent = False
+        if whatsapp:
+            bot = state["home"].bot() if state.get("home") else None
+            if bot:
+                try:
+                    await bot.avisar(texto, para)
+                    sent = True
+                except Exception as exc:  # bot fora do ar ou versão antiga sem /avisar
+                    logging.getLogger("sexta").info("Aviso no WhatsApp falhou: %s", exc)
+        return {"recado": item["id"], "whatsapp": sent}
+
+    async def _vigias():
+        # A cada 10 min: Aave (fator de saúde) e combustível (abasteça hoje/amanhã).
+        log = logging.getLogger("sexta")
+        await asyncio.sleep(90)
+        while True:
+            try:
+                if _addresses():
+                    chain = await _holdings()
+                    for a in vigias.aave_decide(vstate.data, chain.get("aave") or [],
+                                                settings.aave_warn, settings.aave_danger):
+                        await notify(a["texto"], "aave")
+                        log.info("Aviso da Aave: %s", a["texto"])
+            except Exception as exc:
+                log.info("Vigia da Aave sem leitura agora: %s", exc)
+            try:
+                f = _fuel()
+                tz = ZoneInfo(settings.timezone)
+                today = datetime.now(tz).date().isoformat()
+                last = (f.get("abastecimentos") or [{}])[-1].get("quando")
+                msg = vigias.fuel_decide(vstate.data, f.get("previsao"), today, last)
+                if msg and datetime.now(tz).hour >= 7:
+                    await notify(msg, "carro")
+                elif msg:  # de madrugada não avisa: deixa para depois das 7h
+                    vstate.data["combustivel"].pop("dia", None)
+            except Exception as exc:
+                log.info("Vigia do combustível falhou: %s", exc)
+            vstate.save()
+            await asyncio.sleep(600)
+
     async def _warm():
         log = logging.getLogger("sexta")
         # IA e Whisper sobem juntos, enquanto a pessoa ainda está falando.
@@ -287,17 +334,21 @@ def create_app(
         state["reaper"] = asyncio.create_task(_reaper())
         state["car_watch"] = asyncio.create_task(_car_watch())
         state["cam_watch"] = asyncio.create_task(_cam_watch())
+        state["vigias"] = asyncio.create_task(_vigias())
         try:
             yield
         finally:
             state["reaper"].cancel()
             state["car_watch"].cancel()
             state["cam_watch"].cancel()
+            state["vigias"].cancel()
             if own:
                 await state["client"].aclose()
 
     app = FastAPI(title="Sexta-feira", version="0.1.0", lifespan=lifespan)
     app.state.cache = cache  # os testes controlam o relógio
+    app.state.notify = notify
+    app.state.vigias = vstate
 
     @app.middleware("http")
     async def no_stale_web(request: Request, call_next):
