@@ -26,6 +26,8 @@ a o os as um uma uns umas de do da dos das em no na nos nas por pelo pela para p
 ao aos à às é foi ser são está estão ter tem após sobre contra entre até mais menos muito já não sim seu sua
 the a an of in on at to for from by with and or but is are was were be been has have had will after over
 into as its it this that new says said say says how why what who when where than up out about he she they
+nesta neste esta este essa esse hoje ontem amanha segunda terca quarta quinta sexta sabado domingo feira
+today yesterday monday tuesday wednesday thursday friday saturday sunday
 """.split())
 HALF_LIFE_DAYS = 14
 FRESH_HALF_LIFE_H = 12
