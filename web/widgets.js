@@ -163,12 +163,20 @@ function renderNews() {
     return i.site ? `<span class="nw-img nw-logo"><img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(i.site)}&sz=64" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : "";
   };
   box.innerHTML = regs.map((r) => `<div class="w-news-col"><h3>${esc(r.nome.toUpperCase())}</h3>
-    <ol>${(r.itens || []).slice(0, qtd).map((i) => `<li class="${fotos ? "com-foto" : ""}">${thumb(i)}<div><a href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${esc(i.titulo)}</a>
-      <small>${esc(i.fonte)}${i.data ? ` · ${esc(timeAgo(i.data))}` : ""}${i.traduzido ? ` · <span class="tr" title="${esc(i.original)}">traduzido do inglês</span>` : ""}</small></div></li>`).join("") || '<li class="muted">Sem notícias agora.</li>'}</ol></div>`).join("")
+    <ol>${(r.itens || []).slice(0, qtd).map((i) => `<li class="${fotos ? "com-foto" : ""}">${thumb(i)}<div><a href="${esc(i.link)}" target="_blank" rel="noopener noreferrer" data-tap="${esc(i.original || i.titulo)}" data-fonte="${esc(i.fonte)}">${esc(i.titulo)}</a>
+      <small>${esc(i.fonte)}${i.tambem?.length ? ` <span class="nw-also" title="Também em: ${esc(i.tambem.join(", "))}">+${i.tambem.length}</span>` : ""}${i.data ? ` · ${esc(timeAgo(i.data))}` : ""}${i.traduzido ? ` · <span class="tr" title="${esc(i.original)}">traduzido do inglês</span>` : ""}</small></div></li>`).join("") || '<li class="muted">Sem notícias agora.</li>'}</ol></div>`).join("")
     || '<p class="muted">Todas as regiões estão escondidas. Toque em ⋯ para escolher.</p>';
   for (const img of box.querySelectorAll("img")) img.addEventListener("error", () => img.closest(".nw-img")?.remove(), { once: true });
   $("w-news-meta").textContent = n.fonte;
 }
+// cada notícia tocada ensina o gosto (palavras e veículo): as próximas vêm nessa ordem
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.("#w-news a[data-tap]");
+  if (!a) return;
+  const body = JSON.stringify({ titulo: a.dataset.tap, fonte: a.dataset.fonte || "" });
+  try { if (!navigator.sendBeacon?.("/api/news/toque", new Blob([body], { type: "application/json" }))) throw 0; }
+  catch { fetch("/api/news/toque", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {}); }
+}, true);
 async function loadNews() {
   try { lastNews = await api("/api/news"); renderNews(); }
   catch (e) { if (!lastNews) $("w-news").innerHTML = `<p class="muted">Sem notícias agora: ${esc(e.message)}</p>`; }

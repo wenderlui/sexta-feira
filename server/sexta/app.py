@@ -27,7 +27,7 @@ from .cameras import Alerts, Watchman
 from .inbox import Inbox
 from . import market, news as news_mod
 from .fuel import FuelLog, summary as fuel_summary
-from . import vigias
+from . import vigias, news_rank
 from .bot import BotError
 import base64
 import binascii
@@ -178,6 +178,11 @@ def _apply_prefs(settings: Settings, prefs: dict) -> None:
 
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
+
+
+class NewsTap(BaseModel):
+    titulo: str = Field(max_length=400)
+    fonte: str = Field("", max_length=120)
 
 
 class AnswerIn(BaseModel):
@@ -881,9 +886,19 @@ def create_app(
     # ---------------- Notícias da região ----------------
     regions = news_mod.parse_regions(settings.news_regions)
 
+    interests = news_rank.Interests(store.path.parent / "interesses.json")
+
     @app.get("/api/news")
     async def news_route():
-        return await _serve("news", settings.news_ttl, lambda c, _s: news_mod.fetch_news(c, regions, (settings.ollama_url, settings.chat_model)), news_mod.merge_news)
+        data = await _serve("news", settings.news_ttl, lambda c, _s: news_mod.fetch_news(c, regions, (settings.ollama_url, settings.chat_model)), news_mod.merge_news)
+        # sem repetir a mesma notícia e na ordem do gosto (aprende com os toques em /api/news/toque)
+        return {**data, "regioes": [{**r, "itens": news_rank.rank(r.get("itens") or [], interests)} for r in data.get("regioes", [])],
+                "toques": interests.clicks}
+
+    @app.post("/api/news/toque")
+    async def news_tap(body: NewsTap):
+        interests.click(body.titulo, body.fonte)
+        return {"ok": True, "toques": interests.clicks}
 
     # ---------------- Gráfico de 7 dias e carteira ----------------
     @app.get("/api/chart")

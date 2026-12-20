@@ -1526,3 +1526,4 @@ html[data-theme="claro"] .page-dots i { background: rgba(0,0,0,0.2); }
 /* carro: dica de quando abastecer */
 .car-fuel-tip { margin: .25rem 0 0; font-size: .78rem; opacity: .85; }
 .car-fuel-tip.warn { color: var(--warn, #ffb020); opacity: 1; font-weight: 600; }
+.nw-also { font-size: .7em; padding: 0 .35em; border-radius: 1em; background: rgba(127,127,127,.22); margin-left: .25em; }

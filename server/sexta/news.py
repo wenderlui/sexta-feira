@@ -199,7 +199,8 @@ async def fetch_news(client: httpx.AsyncClient, regions: list[dict], ollama: tup
                 pass
             # só o que cita a cidade (o Google também traz coisa só parecida); se sobrar pouco, fica tudo
             certos = [x for x in itens if about(x, r["nome"])]
-            itens = (certos if len(certos) >= 2 else itens)[:6]
+            from .news_rank import dedupe
+            itens = dedupe(certos if len(certos) >= 2 else itens)[:12]  # a ordem final vem do gosto (news_rank)
             if r["lang"] != "pt":
                 await translate_titles(client, itens, ollama)
             out.append({"nome": r["nome"], "itens": itens})
