@@ -267,6 +267,7 @@
         <button role="tab" aria-selected="false" data-tab="tab-carteira">CARTEIRA</button>
         <button role="tab" aria-selected="false" data-tab="tab-recados">RECADOS</button>
         <button role="tab" aria-selected="false" data-tab="tab-voz">VOZ</button>
+        <button role="tab" aria-selected="false" data-tab="tab-saude">SAÚDE</button>
         <button role="tab" aria-selected="false" data-tab="tab-sobre">DADOS</button>
       </div>
       <div class="modal-body">
@@ -361,6 +362,14 @@
               <button class="btn" type="button" id="voice-test">OUVIR TESTE</button></div></div>
             <div class="field"><span></span><span class="saved-note" id="voice-saved" role="status"></span></div>
           </form>
+        </section>
+        <section id="tab-saude" role="tabpanel" hidden>
+          <h3 class="set-h">SAÚDE DO SISTEMA</h3>
+          <p class="muted" id="saude-geral">Conferindo…</p>
+          <ul class="saude-list" id="saude-list"></ul>
+          <div class="row-btns"><button type="button" class="btn" id="saude-refresh">CONFERIR DE NOVO</button>
+            <button type="button" class="btn" id="saude-backup">FAZER CÓPIA AGORA</button></div>
+          <p class="muted">A cópia de segurança roda sozinha toda noite (pasta data\backups, dentro do OneDrive). Ficam as 14 últimas.</p>
         </section>
         <section id="tab-sobre" role="tabpanel" hidden>
           <div id="data-info"></div>

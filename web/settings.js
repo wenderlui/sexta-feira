@@ -48,7 +48,7 @@ function showTab(id) {
   for (const p of modal.querySelectorAll("[role=tabpanel]")) p.hidden = p.id !== id;
   try { localStorage.setItem(TAB_KEY, id); } catch { /* ok */ }
   ({ "tab-casa": loadDevices, "tab-conexoes": loadConnections, "tab-cameras": loadCameras,
-     "tab-recados": loadRecados, "tab-voz": loadVoice, "tab-sobre": loadData })[id]?.();
+     "tab-recados": loadRecados, "tab-voz": loadVoice, "tab-saude": loadSaude, "tab-sobre": loadData })[id]?.();
 }
 for (const b of modal.querySelectorAll(".tabs [role=tab]")) b.addEventListener("click", () => showTab(b.dataset.tab));
 
@@ -277,3 +277,22 @@ $("alert-ok").addEventListener("click", async () => {
 });
 pollAlerts();
 setInterval(pollAlerts, 5000);
+
+// ---------- Saúde ----------
+const SAUDE_ICON = { ok: "🟢", atencao: "🟡", erro: "🔴" };
+async function loadSaude() {
+  $("saude-geral").textContent = "Conferindo…";
+  try {
+    const r = await api("/api/saude");
+    $("saude-geral").textContent = { ok: "Tudo funcionando.", atencao: "Funcionando, com pontos de atenção.", erro: "Tem algo parado." }[r.geral] || "";
+    $("saude-list").replaceChildren(...r.itens.map((i) => el("li", { class: `saude-${i.estado}` },
+      el("span", {}, SAUDE_ICON[i.estado] || "⚪"), el("b", {}, i.nome), el("small", {}, i.detalhe || ""))));
+  } catch (e) { $("saude-geral").textContent = `Não consegui conferir: ${e.message}`; }
+}
+$("saude-refresh")?.addEventListener("click", loadSaude);
+$("saude-backup")?.addEventListener("click", async (ev) => {
+  const b = ev.currentTarget; b.disabled = true;
+  try { const r = await api("/api/saude/backup", { method: "POST" }); b.textContent = `FEITA: ${r.arquivo}`; loadSaude(); }
+  catch (e) { b.textContent = `FALHOU: ${e.message}`; }
+  finally { setTimeout(() => { b.disabled = false; b.textContent = "FAZER CÓPIA AGORA"; }, 4000); }
+});

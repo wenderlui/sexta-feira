@@ -1531,3 +1531,7 @@ html[data-theme="claro"] .page-dots i { background: rgba(0,0,0,0.2); }
 /* fundo do tempo de Lowell: por cima do fundo do tema, por baixo dos quadros */
 #wx-bg { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
 .set-check { display: flex; gap: .5rem; align-items: center; margin: .6rem 0; font-size: .9rem; cursor: pointer; }
+.saude-list { list-style: none; padding: 0; margin: .5rem 0; display: grid; gap: .4rem; }
+.saude-list li { display: grid; grid-template-columns: 1.6rem 11rem 1fr; gap: .4rem; align-items: baseline; }
+.saude-list small { opacity: .8; }
+.row-btns { display: flex; gap: .5rem; flex-wrap: wrap; margin: .5rem 0; }

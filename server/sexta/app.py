@@ -9,6 +9,7 @@ import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -27,7 +28,7 @@ from .cameras import Alerts, Watchman
 from .inbox import Inbox
 from . import market, news as news_mod
 from .fuel import FuelLog, summary as fuel_summary
-from . import vigias, news_rank
+from . import vigias, news_rank, saude
 from .bot import BotError
 import base64
 import binascii
@@ -310,6 +311,15 @@ def create_app(
                     vstate.data["combustivel"].pop("dia", None)
             except Exception as exc:
                 log.info("Vigia do combustível falhou: %s", exc)
+            # cópia de segurança: uma por noite, depois das 3h
+            try:
+                now = datetime.now(ZoneInfo(settings.timezone))
+                if now.hour >= 3 and vstate.data.get("backup") != now.date().isoformat():
+                    out = await saude.backup_async(store.path.parent, [Path(settings.bot_dir)], store.path.parent / "backups")
+                    vstate.data["backup"] = now.date().isoformat()
+                    log.info("Cópia de segurança: %s", out.name)
+            except Exception as exc:
+                log.warning("Cópia de segurança falhou: %s", exc)
             vstate.save()
             await asyncio.sleep(600)
 
@@ -409,6 +419,35 @@ def create_app(
     @app.get("/api/health")
     async def health():
         return {"status": "ok"}
+
+    @app.get("/api/saude")
+    async def saude_route():
+        """Tudo num lugar só: servidor, IA, bot e WhatsApp, Tailscale, disco, carro, cópia da noite."""
+        items = [saude.item("Servidor", saude.OK, f"ligado há {system._snapshot()['uptime_s'] // 3600} h")]
+        items.append(await saude.ollama(state["client"], settings.ollama_url, [settings.chat_model, settings.vision_model]))
+        bot = state["home"].bot()
+        if not bot:
+            items.append(saude.item("Bot do WhatsApp", saude.ATENCAO, "não ligado ao painel (Ajustes › CONEXÕES)"))
+        else:
+            try:
+                s = await bot.json("/saude", timeout=5)
+                items.append(saude.item("Bot do WhatsApp", saude.OK, "respondendo"))
+                if "whatsapp" in s:
+                    items.append(saude.item("WhatsApp", saude.OK if s["whatsapp"] else saude.ERRO,
+                                            "conectado" if s["whatsapp"] else "desconectado: abra a janela do bot e veja se pede QR"))
+            except Exception as exc:
+                items.append(saude.item("Bot do WhatsApp", saude.ERRO, str(exc)))
+        items.append(await asyncio.to_thread(saude.tailscale))
+        items.append(saude.disk(store.path.parent))
+        if bot:
+            items.append(saude.age("Carro (Bluelink)", fuel_log.rows[-1]["t"] if fuel_log.rows else None, 30, 72, "leitura"))
+        items.append(saude.age("Cópia de segurança", saude.last_backup(store.path.parent / "backups"), 30, 72, "cópia"))
+        return saude.report(items)
+
+    @app.post("/api/saude/backup")
+    async def saude_backup():
+        out = await saude.backup_async(store.path.parent, [Path(settings.bot_dir)], store.path.parent / "backups")
+        return {"ok": True, "arquivo": out.name}
 
     def _cities() -> list[dict]:
         """Cidades do clima (AJUSTES); a primeira é a principal. Vazio = a do .env."""

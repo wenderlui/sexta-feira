@@ -65,6 +65,7 @@ class Settings:
     aave_danger: float = 1.2       # abaixo disso avisa de novo (perigo de liquidação)
     camera_refresh: int = 60      # o iPad recarrega a foto das câmeras a cada N s
     camera_snap: int = 3600       # foto nova das câmeras do painel a cada N s (0 = desliga); não vai para o WhatsApp
+    bot_dir: str = r"C:\fichario-tcg\fichario-tcg-main\bot"  # pasta do bot: os .json dele entram na cópia da noite
     ollama_url: str = "http://127.0.0.1:11434"
     chat_model: str = "qwen3:8b"
     vision_model: str = "qwen2.5vl:7b"
@@ -101,6 +102,7 @@ class Settings:
             aave_danger=float(env.get("SEXTA_AAVE_PERIGO", cls.aave_danger)),
             camera_refresh=int(env.get("SEXTA_CAMERA_REFRESH", cls.camera_refresh)),
             camera_snap=int(env.get("SEXTA_CAMERA_SNAP", cls.camera_snap)),
+            bot_dir=env.get("SEXTA_BOT_DIR", cls.bot_dir),
             ollama_url=env.get("OLLAMA_URL", cls.ollama_url).rstrip("/"),
             chat_model=env.get("SEXTA_CHAT_MODEL", cls.chat_model),
             vision_model=env.get("SEXTA_VISION_MODEL", cls.vision_model),
