@@ -51,8 +51,34 @@ CATALOG: list[dict[str, Any]] = [
      "desc": "Ligar pela rede (Wake-on-LAN) e desligar/bloquear com o HASS.Agent."},
     {"id": "iptv", "name": "IPTV", "icon": "📡", "kind": "soon",
      "desc": "Abrir canais na TV por um player (Kodi/VLC) controlado pelo Home Assistant."},
-    {"id": "gmail", "name": "Gmail", "icon": "✉️", "kind": "soon",
-     "desc": "Ler e-mails de contas a vencer (só leitura). Próxima etapa."},
+    {"id": "gmail", "name": "Gmail (encomendas)", "icon": "✉️", "kind": "native",
+     "desc": "Lê só os e-mails de lojas e transportadoras (Amazon, UPS, USPS, FedEx, Correios) para mostrar o que "
+             "está a caminho. Só leitura: ela nunca apaga, move nem responde e-mail.",
+     "fields": [
+         {"key": "email", "label": "E-mail", "type": "text", "placeholder": "voce@gmail.com"},
+         {"key": "password", "label": "Senha de app", "type": "password",
+          "help": "Não é a senha normal. Em myaccount.google.com > Segurança > Senhas de app (precisa da "
+                  "verificação em 2 etapas ligada). Gere uma com o nome Sexta-feira."},
+     ]},
+    {"id": "agenda", "name": "Agenda (Google)", "icon": "📅", "kind": "native",
+     "desc": "Compromissos de hoje e da semana, pelo endereço secreto iCal de cada agenda (só leitura).",
+     "fields": [
+         {"key": "nome1", "label": "Nome", "type": "text", "placeholder": "Wender"},
+         {"key": "ical1", "label": "Endereço iCal secreto", "type": "password",
+          "help": "Google Agenda no computador: ⚙ Configurações > sua agenda > Integrar agenda > "
+                  "Endereço secreto no formato iCal (termina em basic.ics)."},
+         {"key": "nome2", "label": "Nome (2ª agenda)", "type": "text", "placeholder": "Rafaela"},
+         {"key": "ical2", "label": "Endereço iCal secreto (2ª)", "type": "password"},
+     ]},
+    {"id": "presenca", "name": "Presença (celulares)", "icon": "📱", "kind": "native",
+     "desc": "Sabe quem está em casa vendo os celulares no Wi-Fi. Quando todos saem, avisa no WhatsApp "
+             "e oferece armar as câmeras; enquanto estão fora, conta o que chegou.",
+     "fields": [
+         {"key": "celulares", "label": "Celulares", "type": "text",
+          "placeholder": "Wender=AA:BB:CC:DD:EE:FF, Rafaela=10.0.0.23",
+          "help": "Nome=endereço Wi-Fi (MAC) ou IP fixo. No iPhone: Ajustes > Wi-Fi > (i) da rede > "
+                  "Endereço privado do Wi-Fi: Fixo, e copie o endereço que aparece."},
+     ]},
     {"id": "social", "name": "Redes sociais", "icon": "💬", "kind": "soon",
      "desc": "Resumo de notificações e mensagens (só leitura)."},
     {"id": "banco", "name": "Banco", "icon": "🏦", "kind": "soon",

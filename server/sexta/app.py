@@ -28,7 +28,7 @@ from .cameras import Alerts, Watchman
 from .inbox import Inbox
 from . import market, news as news_mod
 from .fuel import FuelLog, summary as fuel_summary
-from . import vigias, news_rank, saude
+from . import vigias, news_rank, saude, cerebro
 from .bot import BotError
 import base64
 import binascii
@@ -45,6 +45,7 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1)
     image: str | None = None  # JPEG em base64 (sem o prefixo data:)
+    pessoa: str | None = Field(default=None, max_length=40)  # quem fala no iPad (padrão: SEXTA_PESSOA_TELA)
 
 class TtsRequest(BaseModel):
     text: str
@@ -184,6 +185,42 @@ WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 class NewsTap(BaseModel):
     titulo: str = Field(max_length=400)
     fonte: str = Field("", max_length=120)
+
+
+class ConversaIn(BaseModel):
+    texto: str = Field(min_length=1, max_length=4000)
+    pessoa: str = Field(default="", max_length=40)
+    canal: str = Field(default="whatsapp", pattern=r"^[a-z]{2,16}$")
+
+
+class MemoriaIn(BaseModel):
+    texto: str = Field(min_length=1, max_length=400)
+    tipo: str = "fato"
+    pessoa: str = Field(default="", max_length=40)
+
+
+class MemoriaPatch(BaseModel):
+    texto: str | None = Field(default=None, max_length=400)
+    tipo: str | None = None
+    pessoa: str | None = Field(default=None, max_length=40)
+    ativo: bool | None = None
+
+
+class LembreteIn(BaseModel):
+    texto: str = Field(default="", max_length=200)
+    quando: str = Field(min_length=1, max_length=120)
+    para: str = Field(default="", max_length=40)
+    pessoa: str = Field(default="", max_length=40)
+
+
+class ComprasIn(BaseModel):
+    itens: str = Field(min_length=1, max_length=500)
+    pessoa: str = Field(default="", max_length=40)
+
+
+class PresencaIn(BaseModel):
+    pessoa: str = Field(min_length=1, max_length=40)
+    estado: str = Field(pattern=r"^(chegou|saiu)$")
 
 
 class AnswerIn(BaseModel):
@@ -365,7 +402,14 @@ def create_app(
         )
         kwargs = {k: v for k, v in (("search", search), ("news", news)) if v}
         state["home"] = Home(state["client"], store)
-        state["assistant"] = Assistant(state["client"], settings, home=state["home"], **kwargs)
+        state["brain"] = cerebro.Brain(settings, store, state["client"], store.path.parent, notify, ask, hooks={
+            "car_status": lambda: _from_bot("car", settings.car_ttl, "/carro"),
+            "cameras": _cameras,
+            "car_cmd": _car_cmd,
+            "arm": lambda on: _arm(on),
+            "weather": weather,
+        })
+        state["assistant"] = Assistant(state["client"], settings, home=state["home"], brain=state["brain"], **kwargs)
         state["watch"] = Watchman(settings, store, state["home"], alerts or Alerts(), state["assistant"].look)
         # Modo espera: nada é carregado na placa de vídeo ao ligar. A IA e o Whisper sobem
         # quando o iPad avisa que alguém começou a falar (/api/wake) e saem depois de
@@ -374,6 +418,7 @@ def create_app(
         state["car_watch"] = asyncio.create_task(_car_watch())
         state["cam_watch"] = asyncio.create_task(_cam_watch())
         state["vigias"] = asyncio.create_task(_vigias())
+        state["brain_loop"] = asyncio.create_task(state["brain"].loop())
         try:
             yield
         finally:
@@ -381,6 +426,7 @@ def create_app(
             state["car_watch"].cancel()
             state["cam_watch"].cancel()
             state["vigias"].cancel()
+            state["brain_loop"].cancel()
             if own:
                 await state["client"].aclose()
 
@@ -536,8 +582,11 @@ def create_app(
     async def chat(req: ChatRequest):
         history = [m.model_dump() for m in req.messages]
         image = req.image if req.image and wants_vision(history[-1]["content"]) else None
+        pessoa = state["brain"].person(req.pessoa or settings.pessoa_tela)
         try:
-            return await state["assistant"].reply(history, await _panel(), image_b64=image)
+            out = await state["assistant"].reply(history, await _panel(), image_b64=image, pessoa=pessoa)
+            state["brain"].after_turn(pessoa, "tela", history[-1]["content"], out.get("text", ""))
+            return out
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         except httpx.HTTPError as exc:
@@ -638,9 +687,12 @@ def create_app(
             values[k] = v.rstrip("/") if allowed[k]["type"] == "url" else v
         store.set_connection(cid, values)
         try:
-            detail = await state["home"].check(cid)
+            if cid in cerebro.CONNECTIONS:
+                detail = await state["brain"].check(cid)
+            else:
+                detail = await state["home"].check(cid)
             ok = True
-        except HomeError as exc:
+        except (HomeError, cerebro.CheckError) as exc:
             detail, ok = str(exc), False
         return {"ok": ok, "detail": detail, "saved": store.public_connection(cid)}
 
@@ -771,13 +823,14 @@ def create_app(
             raise HTTPException(status_code=404, detail="Sem imagem dessa câmera.")
         return Response(content=jpeg, media_type="image/jpeg")
 
-    async def _snap(cam_id: str) -> None:
+    async def _snap(cam_id: str) -> bytes | None:
         if cam_id.startswith("blink:"):
             bot = state["home"].bot()
             if not bot:
                 raise HomeError("bot do WhatsApp não conectado")
             jpeg = await bot.image(f"/cameras/{cam_id[6:]}/foto-nova", method="POST", timeout=60)
             cache._data[f"cam:{cam_id}"] = (cache._clock(), jpeg)
+            return jpeg
         else:
             await state["home"].camera_refresh(cam_id)
             _forget(f"cam:{cam_id}")
@@ -832,13 +885,24 @@ def create_app(
             if not force and _recent(by_id[cam_id], max(60, settings.camera_snap - 300)):
                 continue
             try:
-                await _snap(cam_id)
+                jpeg = await _snap(cam_id)
                 done.append(cam_id)
+                if jpeg and state.get("brain"):  # a IA compara com a foto anterior (só chama a visão se mudou)
+                    try:
+                        await state["brain"].saw_camera(cam_id, by_id[cam_id].get("name", cam_id), jpeg)
+                    except Exception as exc:
+                        logging.getLogger("sexta").info("Olhar da câmera %s falhou: %s", cam_id, exc)
             except (HomeError, BotError, httpx.HTTPError) as exc:
                 logging.getLogger("sexta").info("Foto de %s não saiu: %s", cam_id, exc)
         return done
 
     app.state.snap_widget_cams = snap_widget_cams
+
+    async def _arm(on: bool) -> dict:
+        try:
+            return await camera_arm("on" if on else "off")
+        except HTTPException as exc:
+            raise RuntimeError(exc.detail) from exc
 
     @app.post("/api/cameras/arm/{on}")
     async def camera_arm(on: str):
@@ -917,6 +981,12 @@ def create_app(
         if not r.get("ok"):  # sem confirmação, não diz que deu certo
             raise HTTPException(status_code=502, detail="O bot não confirmou o comando. Confira o carro antes de tentar de novo.")
         return r
+
+    async def _car_cmd(acao: str, c: int = 22) -> dict:
+        try:
+            return await car_command(acao, c)
+        except HTTPException as exc:
+            raise RuntimeError(exc.detail) from exc
 
     @app.get("/api/car/fuel")
     async def car_fuel():
@@ -1145,6 +1215,138 @@ def create_app(
             logging.getLogger("sexta").warning("Resposta %s falhou: %s", body.id, exc)
             return {"ok": False, "texto": f"😕 Não consegui: {exc}"}
         return {"ok": True, "texto": texto or ("👍 Combinado." if body.resposta else "👌 Tudo bem.")}
+
+    # ---------------- Cérebro único: conversa do WhatsApp, memória, lembretes, agenda ----------------
+    @app.post("/api/conversa")
+    async def conversa(body: ConversaIn, request: Request):
+        """O bot do WhatsApp manda a conversa dos donos para cá: mesma memória e ferramentas do iPad."""
+        _check_inbox(request)
+        brain = state["brain"]
+        pessoa = brain.person(body.pessoa)
+        texto = body.texto.strip()
+        rev = brain.review_reply(pessoa, texto)
+        if rev:
+            return {"texto": rev, "pessoa": pessoa}
+        history = brain.memory.recent_history(pessoa, body.canal) + [{"role": "user", "content": texto}]
+        try:
+            out = await state["assistant"].reply(history, await _panel(), pessoa=pessoa)
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=503, detail=f"IA local fora do ar: {exc.__class__.__name__}")
+        brain.after_turn(pessoa, body.canal, texto, out.get("text", ""))
+        return {"texto": out.get("text", ""), "pessoa": pessoa, "fontes": out.get("sources", [])[:3]}
+
+    def _tipo(t: str | None) -> str:
+        if t and t not in cerebro.TIPOS:
+            raise HTTPException(status_code=422, detail="Tipo desconhecido.")
+        return t or "fato"
+
+    @app.get("/api/memoria")
+    async def memoria_list(q: str = "", pessoa: str = "", desligadas: bool = False):
+        mem = state["brain"].memory
+        items = mem.list(pessoa or None, ativo=None if desligadas else True, q=q[:100])
+        return {"memorias": items, "estatisticas": mem.stats(), "pessoas": state["brain"].people + ["casa"],
+                "tipos": list(cerebro.TIPOS)}
+
+    @app.post("/api/memoria")
+    async def memoria_add(body: MemoriaIn):
+        brain = state["brain"]
+        pessoa = "casa" if body.pessoa == "casa" else brain.person(body.pessoa or settings.pessoa_tela)
+        r = await brain.memory.remember(body.texto, pessoa, _tipo(body.tipo), "ajustes", confirmado=True)
+        if r["acao"] == "recusada":
+            raise HTTPException(status_code=422, detail=r["motivo"])
+        return r
+
+    @app.patch("/api/memoria/{mid}")
+    async def memoria_edit(mid: int, body: MemoriaPatch):
+        mem = state["brain"].memory
+        if not mem.get(mid):
+            raise HTTPException(status_code=404, detail="Lembrança não encontrada.")
+        if body.ativo is not None:
+            mem.set_active(mid, body.ativo)
+        if body.texto is not None or body.tipo is not None or body.pessoa is not None:
+            if body.texto is not None and cerebro.SENSIVEL.search(body.texto):
+                raise HTTPException(status_code=422, detail="Parece senha, cartão, CPF ou chave: isso eu não guardo.")
+            await mem.edit(mid, body.texto, _tipo(body.tipo) if body.tipo else None, body.pessoa)
+        mem.confirm([mid])
+        return mem.get(mid)
+
+    @app.delete("/api/memoria/{mid}")
+    async def memoria_delete(mid: int):
+        if not state["brain"].memory.delete(mid):
+            raise HTTPException(status_code=404, detail="Lembrança não encontrada.")
+        return {"ok": True}
+
+    def _reminders_view() -> dict:
+        r = state["brain"].reminders
+        return {"lembretes": r.pending(), "compras": r.lista}
+
+    @app.get("/api/lembretes")
+    async def lembretes_list():
+        return _reminders_view()
+
+    @app.post("/api/lembretes")
+    async def lembretes_add(body: LembreteIn):
+        brain = state["brain"]
+        pessoa = brain.person(body.pessoa or settings.pessoa_tela)
+        para = "todos" if body.para == "todos" else brain.person(body.para) if body.para else pessoa
+        try:
+            item = brain.reminders.add(body.texto, body.quando, pessoa, para)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        return {"lembrete": item, **_reminders_view()}
+
+    @app.delete("/api/lembretes/{rid}")
+    async def lembretes_cancel(rid: str):
+        if not re.fullmatch(r"[0-9a-f]{8}", rid) or not state["brain"].reminders.cancel(rid):
+            raise HTTPException(status_code=404, detail="Lembrete não encontrado.")
+        return _reminders_view()
+
+    @app.post("/api/compras")
+    async def compras_add(body: ComprasIn):
+        brain = state["brain"]
+        brain.reminders.shop_add(cerebro.split_items(body.itens), brain.person(body.pessoa or settings.pessoa_tela))
+        return _reminders_view()
+
+    @app.delete("/api/compras/{item}")
+    async def compras_remove(item: str):
+        if not state["brain"].reminders.shop_remove([item[:80]]):
+            raise HTTPException(status_code=404, detail="Item não está na lista.")
+        return _reminders_view()
+
+    @app.get("/api/agenda")
+    async def agenda_route():
+        try:
+            return await state["brain"].refresh_agenda()
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=502, detail=f"Agenda: {exc}")
+
+    @app.get("/api/encomendas")
+    async def encomendas_route():
+        try:
+            return await state["brain"].refresh_packages()
+        except Exception as exc:  # IMAP recusou, sem rede
+            raise HTTPException(status_code=502, detail=f"Gmail: {exc.__class__.__name__}")
+
+    @app.get("/api/presenca")
+    async def presenca_get():
+        brain = state["brain"]
+        return {"configurado": bool(brain.phones()), **brain.presence.status()}
+
+    @app.post("/api/presenca")
+    async def presenca_set(body: PresencaIn, request: Request):
+        """Atalho do iPhone (automação 'ao sair/chegar em casa'): mesmo token dos recados."""
+        _check_inbox(request)
+        brain = state["brain"]
+        nome = brain.person(body.pessoa)
+        brain.presence.set_manual(nome, body.estado)
+        names = [p["nome"] for p in brain.phones()] or brain.people
+        for ev in brain.presence.update(names if nome in names else names + [nome], set()):
+            await brain.presence_event(ev)
+        return brain.presence.status()
+
+    @app.get("/api/cameras/novidades")
+    async def camera_news():
+        return {"novidades": state["brain"].camera_news()}
 
     @app.get("/api/inbox")
     async def inbox_list(limit: int = 30):

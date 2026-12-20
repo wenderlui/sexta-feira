@@ -64,8 +64,13 @@ class Settings:
     aave_warn: float = 1.5         # fator de saúde da Aave: abaixo disso avisa (atenção)
     aave_danger: float = 1.2       # abaixo disso avisa de novo (perigo de liquidação)
     camera_refresh: int = 60      # o iPad recarrega a foto das câmeras a cada N s
-    camera_snap: int = 3600       # foto nova das câmeras do painel a cada N s (0 = desliga); não vai para o WhatsApp
+    camera_snap: int = 900        # foto nova das câmeras do painel a cada N s (0 = desliga); a IA compara as fotos
     bot_dir: str = r"C:\fichario-tcg\fichario-tcg-main\bot"  # pasta do bot: os .json dele entram na cópia da noite
+    pessoas: str = "Wender,Rafaela"   # quem mora na casa (mesmos nomes de PESSOAS_NOMES no bot)
+    pessoa_tela: str = "Wender"       # quem costuma falar com o iPad
+    embed_model: str = "qwen3-embedding:0.6b"  # memória por significado (Ollama); sem ele, busca por palavras
+    carro_frio_c: float = -5.0        # abaixo disso, com compromisso de manhã, pergunta se aquece o carro
+    saida_min: int = 30               # minutos antes do compromisso em que vocês costumam sair
     ollama_url: str = "http://127.0.0.1:11434"
     chat_model: str = "qwen3:8b"
     vision_model: str = "qwen2.5vl:7b"
@@ -103,6 +108,11 @@ class Settings:
             camera_refresh=int(env.get("SEXTA_CAMERA_REFRESH", cls.camera_refresh)),
             camera_snap=int(env.get("SEXTA_CAMERA_SNAP", cls.camera_snap)),
             bot_dir=env.get("SEXTA_BOT_DIR", cls.bot_dir),
+            pessoas=env.get("SEXTA_PESSOAS", cls.pessoas),
+            pessoa_tela=env.get("SEXTA_PESSOA_TELA", cls.pessoa_tela),
+            embed_model=env.get("SEXTA_EMBED_MODEL", cls.embed_model),
+            carro_frio_c=float(env.get("SEXTA_CARRO_FRIO", cls.carro_frio_c)),
+            saida_min=int(env.get("SEXTA_SAIDA_MIN", cls.saida_min)),
             ollama_url=env.get("OLLAMA_URL", cls.ollama_url).rstrip("/"),
             chat_model=env.get("SEXTA_CHAT_MODEL", cls.chat_model),
             vision_model=env.get("SEXTA_VISION_MODEL", cls.vision_model),

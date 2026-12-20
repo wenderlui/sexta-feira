@@ -26,7 +26,7 @@ VisionMany = Callable[[list[str], str, dict], Awaitable[str]]
 def _gray(jpeg: bytes):
     from PIL import Image, ImageFilter
     im = Image.open(io.BytesIO(jpeg)).convert("L").resize(SIZE).filter(ImageFilter.GaussianBlur(1.2))
-    px = list(im.getdata())
+    px = list(im.tobytes())  # modo L: um byte por pixel
     n = len(px)
     mean = sum(px) / n
     std = (sum((p - mean) ** 2 for p in px) / n) ** 0.5 or 1.0

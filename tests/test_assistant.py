@@ -88,7 +88,9 @@ def test_news_tool_returns_headlines_with_sources(client, upstream, news, search
     assert news.queries == ["Brasil"] and search.queries == []
     assert r["sources"][0]["href"] == "https://g1.globo.com/economia/copom"
     tools = [t["function"]["name"] for t in upstream.ollama_bodies[0]["tools"]]
-    assert tools == ["buscar_web", "buscar_noticias"]
+    assert tools[:2] == ["buscar_web", "buscar_noticias"]
+    assert {"lembrar", "esquecer", "lembrete", "lista_compras"} <= set(tools)
+    assert "agenda" not in tools and "encomendas" not in tools  # só aparecem depois de conectar
 
 
 def test_tts_returns_wav(client):
