@@ -180,6 +180,12 @@ def _apply_prefs(settings: Settings, prefs: dict) -> None:
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 
 
+class AnswerIn(BaseModel):
+    id: str = Field(max_length=80)
+    resposta: bool
+    pessoa: str = Field("", max_length=60)
+
+
 def create_app(
     settings: Settings | None = None,
     client: httpx.AsyncClient | None = None,
@@ -254,6 +260,24 @@ def create_app(
                 except Exception as exc:  # bot fora do ar ou versão antiga sem /avisar
                     logging.getLogger("sexta").info("Aviso no WhatsApp falhou: %s", exc)
         return {"recado": item["id"], "whatsapp": sent}
+
+    # Perguntas sim/não feitas no WhatsApp (pelo bot): id → {quando, ate, fazer(resposta, pessoa) → texto}
+    questions: dict[str, dict] = {}
+
+    async def ask(pergunta_id: str, texto: str, fazer, validade_min: int = 60, para: str = "donos") -> bool:
+        """Pergunta no WhatsApp; quando um dono responder, roda `fazer(sim: bool, pessoa: str)` e o bot
+        responde o texto que ela devolver. Sem bot, a pergunta vira só um recado no iPad."""
+        questions[pergunta_id] = {"ate": time.time() + validade_min * 60, "fazer": fazer}
+        bot = state["home"].bot() if state.get("home") else None
+        inbox.add(texto, "Sexta-feira", kind="pergunta")
+        if not bot:
+            return False
+        try:
+            await bot.perguntar(texto, pergunta_id, para, validade_min)
+            return True
+        except Exception as exc:
+            logging.getLogger("sexta").info("Pergunta no WhatsApp falhou: %s", exc)
+            return False
 
     async def _vigias():
         # A cada 10 min: Aave (fator de saúde) e combustível (abasteça hoje/amanhã).
@@ -348,6 +372,8 @@ def create_app(
     app = FastAPI(title="Sexta-feira", version="0.1.0", lifespan=lifespan)
     app.state.cache = cache  # os testes controlam o relógio
     app.state.notify = notify
+    app.state.ask = ask
+    app.state.questions = questions
     app.state.vigias = vstate
 
     @app.middleware("http")
@@ -1051,6 +1077,20 @@ def create_app(
                          body.clima.model_dump() if body.clima else None)
         logging.getLogger("sexta").info("Recado de %s: %s", item["de"] or "?", item["texto"][:80])
         return item
+
+    @app.post("/api/resposta")
+    async def answer(body: AnswerIn, request: Request):
+        """O bot repassa o "sim"/"não" de um dono para uma pergunta da Sexta (mesmo token dos recados)."""
+        _check_inbox(request)
+        q = questions.pop(body.id, None)
+        if not q or q["ate"] < time.time():
+            return {"ok": False, "texto": "⌛ Essa pergunta já passou. Se ainda quiser, peça de novo."}
+        try:
+            texto = await q["fazer"](body.resposta, body.pessoa)
+        except Exception as exc:
+            logging.getLogger("sexta").warning("Resposta %s falhou: %s", body.id, exc)
+            return {"ok": False, "texto": f"😕 Não consegui: {exc}"}
+        return {"ok": True, "texto": texto or ("👍 Combinado." if body.resposta else "👌 Tudo bem.")}
 
     @app.get("/api/inbox")
     async def inbox_list(limit: int = 30):

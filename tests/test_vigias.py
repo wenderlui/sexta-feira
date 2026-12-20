@@ -56,3 +56,23 @@ def test_notify_manda_recado_e_whatsapp(client, store, upstream, monkeypatch):
     assert r["whatsapp"] is True and sent == [("teste de aviso", "donos")]
     itens = client.get("/api/inbox").json()
     assert any(i["texto"] == "teste de aviso" for i in itens["items"])
+
+
+def test_pergunta_e_resposta_pelo_whatsapp(client):
+    import asyncio
+    app = client.app
+    tok = client.get("/api/inbox/token").json()
+    token = tok.get("token") or tok.get("valor")
+    feito = []
+
+    async def fazer(sim, pessoa):
+        feito.append((sim, pessoa))
+        return "🔥 Vou ligar às 8h20." if sim else None
+
+    asyncio.run(app.state.ask("carro-frio-1", "Ligo o carro?", fazer, 30))
+    h = {"X-Sexta-Token": token}
+    assert client.post("/api/resposta", json={"id": "carro-frio-1", "resposta": True}).status_code == 401
+    r = client.post("/api/resposta", json={"id": "carro-frio-1", "resposta": True, "pessoa": "Wender"}, headers=h).json()
+    assert r == {"ok": True, "texto": "🔥 Vou ligar às 8h20."} and feito == [(True, "Wender")]
+    r = client.post("/api/resposta", json={"id": "carro-frio-1", "resposta": True}, headers=h).json()
+    assert r["ok"] is False  # já respondida
