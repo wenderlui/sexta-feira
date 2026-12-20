@@ -1535,3 +1535,4 @@ html[data-theme="claro"] .page-dots i { background: rgba(0,0,0,0.2); }
 .saude-list li { display: grid; grid-template-columns: 1.6rem 11rem 1fr; gap: .4rem; align-items: baseline; }
 .saude-list small { opacity: .8; }
 .row-btns { display: flex; gap: .5rem; flex-wrap: wrap; margin: .5rem 0; }
+.w-car-avg { font-size: .74rem; margin-top: .15rem; }

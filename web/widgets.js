@@ -132,7 +132,7 @@ async function loadCar() {
       </div>
       <div class="w-car-row muted"><span>${n(o.litros)} L</span><span>${o.km ?? 0} km</span>
         ${o.mpg ? `<span>${n(o.mpg)} mpg</span>` : ""}</div>`}
-      ${w7.dias ? `<div class="w-car-row muted" title="Média dos últimos ${w7.dias} dias com leitura"><span>média ${w7.dias}d: US$ ${usd2(w7.custo_dia_usd)}/dia</span><span>US$ ${usd2(w7.custo_semana_usd)}/semana</span></div>` : ""}
+      ${w7.dias ? `<div class="w-car-avg muted" title="Média dos últimos ${w7.dias} dias com leitura">Média ${w7.dias} dias: US$ ${usd2(w7.custo_dia_usd)}/dia · US$ ${usd2(w7.custo_semana_usd)}/semana</div>` : ""}
       ${prev?.texto ? `<p class="car-fuel-tip ${prev.quando === "hoje" || prev.quando === "amanhã" ? "warn" : ""}">⛽ ${esc(prev.texto)}</p>` : ""}
       <div class="w-car-state"><span class="lock ${c.travado ? "on" : "off"}">${c.travado ? "🔒 TRANCADO" : "🔓 DESTRANCADO"}</span>
         ${c.motor || c.ar?.ligado ? '<span class="eng">● LIGADO</span>' : ""}
