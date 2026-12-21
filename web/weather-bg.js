@@ -64,7 +64,7 @@ export function startWeatherBg() {
     if (!brand || !clock || !clock.width) return null;
     const gap = clock.left - brand.right; // muda com a largura dos números do relógio
     const r = Math.min(22, (gap - 16) / 2);
-    if (r < 14) return null;
+    if (r < 11) return null; // telas de 1024: com 00:00 o vão fica ~42 px (r = 13)
     return { x: brand.right + gap / 2, y: Math.max(r + 6, clock.top + clock.height * 0.45), r };
   }
 
