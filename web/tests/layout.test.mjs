@@ -13,7 +13,7 @@ test("layout salvo: ordem fica, tamanho inválido volta, widget novo entra no fi
     opts: { news: { fotos: false } } });
   assert.deepEqual(l.list.map((x) => x.id), ["cams", "news", "tempo", "sexta", "carro", "cripto", "dia", "encomendas"]);
   assert.deepEqual([l.list[0].w, l.list[0].h], [12, 2]);
-  assert.deepEqual([l.list[1].w, l.list[1].h], [5, 1]); // padrão das notícias
+  assert.deepEqual([l.list[1].w, l.list[1].h], [4, 1]); // padrão das notícias
   assert.equal(l.opts.news.fotos, false);
   assert.equal(l.opts.news.qtd, 4); // opção nova vem do padrão
 });

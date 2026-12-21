@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isChristmas, skyPhase, skyColors, mascotMood } from "../mascote.js";
+import { isChristmas, skyPhase, skyColors, mascotMood, sceneLayout } from "../mascote.js";
 import { moonPhase, moonLight } from "../weather-anim.js";
 
 test("mascote: Natal, fases do céu e cores", () => {
@@ -31,4 +31,14 @@ test("lua: fase de verdade", () => {
   assert.ok(moonLight(moonPhase(new Date(Date.UTC(2026, 11, 24, 1)))).lit > 0.97);
   assert.ok(moonLight(moonPhase(new Date(Date.UTC(2026, 11, 9, 0)))).lit < 0.05);
   assert.equal(moonLight(0.25).waxing, true);
+});
+
+test("cena se adapta ao formato do quadro", () => {
+  const wide = sceneLayout(760, 220), normal = sceneLayout(600, 280), tall = sceneLayout(370, 300);
+  for (const L of [wide, normal, tall]) {
+    assert.ok(L.win.x1 < L.fox.x - 20 && L.fox.x < L.tree.x, "janela, raposa e árvore em ordem");
+    assert.ok(L.fox.y <= L.H - L.oy, "raposa inteira à vista");
+    assert.ok(L.win.y0 >= -L.oy, "topo da janela à vista");
+  }
+  assert.ok(wide.oy < 0 && tall.oy > 0);
 });

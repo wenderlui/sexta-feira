@@ -14,7 +14,7 @@ export const DEFAULT = {
   v: VERSION,
   list: [
     // o tempo agora fica no topo da tela; o widget continua disponível para quem quiser (olho no modo organizar)
-    { id: "tempo", w: 4, h: 1, oculto: true }, { id: "sexta", w: 4, h: 1 }, { id: "carro", w: 3, h: 1 }, { id: "news", w: 5, h: 1 },
+    { id: "tempo", w: 4, h: 1, oculto: true }, { id: "sexta", w: 5, h: 1 }, { id: "carro", w: 3, h: 1 }, { id: "news", w: 4, h: 1 },
     { id: "cripto", w: 6, h: 1 }, { id: "cams", w: 6, h: 1 },
     { id: "dia", w: 7, h: 1 }, { id: "encomendas", w: 5, h: 1 },
   ],
@@ -56,7 +56,7 @@ export function normalize(saved) {
     if (t >= 0) {
       const wasVisible = !list[t].oculto;
       list[t].oculto = true;
-      if (wasVisible && sx > t) { const [it] = list.splice(sx, 1); it.oculto = false; list.splice(t + 1, 0, it); }
+      if (wasVisible && sx > t) { const [it] = list.splice(sx, 1); it.oculto = false; it.w = Math.max(it.w, list[t].w); list.splice(t + 1, 0, it); }
     }
   }
   out.list = list;
