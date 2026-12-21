@@ -53,6 +53,21 @@ export function startWeatherBg() {
     if (/lua/.test(kind) || (!isDay && kind === "nuvem")) for (let i = 0; i < Math.round(80 * area); i++) stars.push({ x: Math.random() * w, y: Math.random() * h * 0.7, r: Math.random() * 1.3 + 0.3, p: Math.random() * 6.28 });
   }
 
+  // Lua no vão vazio entre o nome e o relógio; se a tela for estreita e não couber, fica sem lua.
+  function moonSpot() {
+    const name = document.querySelector(".brand-name");
+    if (!name) return null;
+    const range = document.createRange(); // largura do texto, não da coluna inteira
+    range.selectNodeContents(name);
+    const brand = range.getBoundingClientRect();
+    const clock = document.getElementById("clock-time")?.getBoundingClientRect();
+    if (!brand || !clock || !clock.width) return null;
+    const r = Math.max(14, Math.min(22, w * 0.018));
+    const gap = clock.left - brand.right;
+    if (gap < r * 2 + 24) return null;
+    return { x: brand.right + gap / 2, y: Math.max(r + 6, clock.top + clock.height * 0.45), r };
+  }
+
   // Noite: céu escurecendo de cima para baixo e a lua na fase do dia (escondida atrás de nuvem fechada).
   function drawNight() {
     const light = document.documentElement.dataset.theme === "claro";
@@ -63,7 +78,9 @@ export function startWeatherBg() {
     }
     if (!/lua|nuvem|neblina/.test(kind)) return; // chuva, neve e tempestade: sem lua
     const veil = kind === "nuvem" || kind === "neblina" ? 0.3 : 1;
-    const x = w * 0.28, y = 56, r = Math.max(16, Math.min(24, w * 0.019)); // no vão entre o nome e o relógio
+    const spot = moonSpot();
+    if (!spot) return;
+    const { x, y, r } = spot;
     const glow = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 4);
     glow.addColorStop(0, `rgba(255, 244, 205, ${(light ? 0.18 : 0.22) * veil})`); glow.addColorStop(1, "rgba(255, 244, 205, 0)");
     ctx.fillStyle = glow; ctx.fillRect(x - r * 4, y - r * 4, r * 8, r * 8);
