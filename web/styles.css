@@ -1765,3 +1765,19 @@ html[data-theme="claro"] #hdr-temp, html[data-theme="claro"] .hdr-fx b { text-sh
   .w-car-cmds button { min-height: 34px; }
   .w-car-state { flex-wrap: nowrap; white-space: nowrap; }
 }
+/* ajustes finos para telas baixas (768 de altura) */
+.widgets.custom[data-cols="12"] .w-car { overflow-x: hidden; }
+@container (max-height: 250px) {
+  .w-car-state .muted { font-size: 0.72rem; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .w-car-cmds button[data-cmd="destravar"] { border-color: var(--amber); color: var(--amber); }
+}
+@media (max-height: 820px) and (orientation: landscape) {
+  .widgets .panel h2 { padding-bottom: 5px; margin-bottom: 6px; }
+  .w-shop-add input { padding-block: 5px; min-height: 0; height: 32px; }
+  .w-shop-add .btn { height: 32px; min-height: 0; padding-block: 0; }
+  #w-dia { gap: 6px 18px; }
+}
+@container (max-height: 330px) {
+  .w-cripto .w-hero { margin-bottom: 2px; }
+  .w-cripto .w-hero-val b { font-size: 1.4rem; }
+}
