@@ -1653,3 +1653,10 @@ html[data-theme="escuro"] :is(.mem-add input, .mem-add select, .mem-filter input
 .ms-z { fill: #fff; font: 700 9px var(--head, sans-serif); }
 .ms-bubble text { font: 700 11px var(--body, sans-serif); fill: #3a2420; }
 .ms-bubble { pointer-events: none; }
+
+/* Tempo estreito (iPad 1024 com o quadro em 4 colunas): o dólar desce para baixo do tempo, sem cobrir a temperatura */
+.w-tempo { container-type: inline-size; }
+@container (max-width: 380px) {
+  .w-tempo-grid { grid-template-columns: 1fr; grid-template-rows: auto auto; align-content: start; }
+  .w-fx { grid-auto-flow: column; justify-content: start; }
+}
