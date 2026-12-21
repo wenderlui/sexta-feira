@@ -124,6 +124,7 @@ async function loadCar() {
     const n = (v, d = 1) => Number(v ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: d });
     const usd2 = (v) => Number(v ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     box.innerHTML = `
+      ${semDados ? "" : `<div class="w-car-mini muted">Ontem: <b>${n(o.galoes, 2)} gal</b> · <b>US$ ${usd2(o.custo_usd)}</b> · ${o.km ?? 0} km</div>`}
       <div class="w-car-label">GASTO DE ONTEM${o.dia ? ` · ${esc(new Date(o.dia + "T12:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }))}` : ""}</div>
       ${semDados ? `<p class="muted">Ainda juntando dados: o primeiro dia completo aparece amanhã.</p>` : `
       <div class="w-car-duo">

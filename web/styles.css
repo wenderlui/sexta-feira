@@ -1732,3 +1732,24 @@ html[data-theme="claro"] #hdr-temp, html[data-theme="claro"] .hdr-fx b { text-sh
   border-radius: 10px; background: rgba(8, 14, 26, 0.55); color: #eef2f8; font-size: 0.78rem; -webkit-line-clamp: 1;
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); pointer-events: none; }
 .w-sexta:has(.w-face.is-mascot) .w-face-say:empty { display: none; }
+/* quadros baixos (telas de 768 de altura): o essencial primeiro, o resto some ou rola */
+.widgets.custom[data-cols="12"] > [data-w] > .w-car { container-type: size; overflow-y: auto; }
+.w-car-mini { display: none; font-size: 0.8rem; }
+.w-car-mini b { color: var(--cyan-soft); font-weight: 600; }
+@container (max-height: 250px) {
+  .w-car-label, .w-car-duo, .w-car-row, .w-car-avg { display: none; }
+  .w-car-mini { display: block; }
+  .w-car-state { margin-top: 4px; }
+  .w-car-cmds button { min-height: 40px; }
+  .w-car-cmds button span { font-size: 0.58rem; }
+}
+.widgets .panel h2 > span[data-n]::before { content: attr(data-n); counter-increment: none; }
+.widgets.custom[data-cols="12"] > .w-cripto { container-type: size; }
+@container (max-height: 330px) {
+  .w-cripto .w-chart-row { display: none; }
+  .w-cripto .w-wallet { flex: 1 1 auto; min-height: 60px; overflow: auto; }
+}
+@media (orientation: portrait) and (min-width: 701px) and (max-width: 1100px) {
+  #hdr-desc, #hdr-extra { display: none; }
+  .hdr-wx-data { grid-template-columns: auto; }
+}

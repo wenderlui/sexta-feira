@@ -133,6 +133,30 @@ export function fitRowHeight(avail, rows, gap, min = 220) {
   return Math.max(min, Math.floor((avail - gap * (rows - 1)) / rows));
 }
 
+// quanto cada widget precisa de altura (px) para mostrar tudo: a linha pega o maior da linha
+export const NEED = { carro: 330, cripto: 340, news: 290, cams: 260, sexta: 240, tempo: 220, dia: 240, encomendas: 200 };
+/**
+ * Altura de cada linha, proporcional ao que os widgets dela precisam: Meu dia e Encomendas
+ * (pouco conteúdo) ficam mais baixos e Carro/Carteira mais altos. Tudo cabe em `avail`;
+ * nenhuma linha fica abaixo de `min` (aí a página rola).
+ */
+export function rowHeights(items, rows, avail, gap, min = 170) {
+  const need = Array.from({ length: rows }, () => 0);
+  for (const p of items) {
+    const n = (NEED[p.id] || 260) / p.h;
+    for (let r = p.row; r < p.row + p.h; r++) need[r] = Math.max(need[r], n);
+  }
+  const free = avail - gap * (rows - 1), total = need.reduce((a, b) => a + b, 0) || 1;
+  let hs = need.map((n) => (n * free) / total);
+  // quem ficou abaixo do mínimo sobe para o mínimo e o resto divide o que sobrou
+  const low = hs.map((h) => h < min);
+  if (low.some(Boolean) && !low.every(Boolean)) {
+    const rest = free - min * low.filter(Boolean).length, tot2 = need.reduce((a, n, i) => a + (low[i] ? 0 : n), 0);
+    hs = need.map((n, i) => (low[i] ? min : Math.max(min, (n * rest) / tot2)));
+  }
+  return hs.map((h) => Math.floor(Math.max(min, h)));
+}
+
 let state = normalize((() => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } })());
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* modo privado */ } };
 save(); // grava já a versão nova (migração de v1 roda uma vez só)
@@ -177,9 +201,15 @@ function apply() {
     const top = grid.getBoundingClientRect().top;
     const gap = parseFloat(getComputedStyle(grid).rowGap) || 14;
     const avail = innerHeight - top - 14;
-    const min = innerHeight < 800 ? 200 : 230;
-    grid.style.setProperty("--row-h", `${fitRowHeight(avail, rows, gap, min)}px`);
-  } else grid.style.setProperty("--row-h", "minmax(240px, auto)");
+    const hs = rowHeights(items, rows, avail, gap, innerHeight < 800 ? 170 : 190);
+    grid.style.gridTemplateRows = hs.map((h) => `${h}px`).join(" ");
+    grid.style.setProperty("--row-h", `${hs[hs.length - 1] || 240}px`);
+  } else { grid.style.gridTemplateRows = ""; grid.style.setProperty("--row-h", "minmax(240px, auto)"); }
+  // numeração 01, 02… na ordem em que aparecem na tela (linha, depois coluna)
+  [...items].sort((a, b) => a.row - b.row || a.col - b.col).forEach((p, i) => {
+    const sp = grid.querySelector(`[data-w="${p.id}"] h2 > span`);
+    if (sp) sp.dataset.n = `${String(i + 1).padStart(2, "0")} // `;
+  });
   state.list.forEach((it, i) => {
     const el = grid.querySelector(`[data-w="${it.id}"]`);
     if (!el) return;

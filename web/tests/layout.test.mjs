@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalize, stepSize, moveTo, pack, fitRowHeight, DEFAULT, SIZES } from "../layout.js";
+import { normalize, stepSize, moveTo, pack, fitRowHeight, rowHeights, DEFAULT, SIZES } from "../layout.js";
 
 test("layout salvo estragado volta ao padrão", () => {
   for (const bad of [null, "x", 5, { list: "x" }, { list: [{ id: "nada" }] }]) {
@@ -66,4 +66,14 @@ test("altura das linhas divide a tela e respeita o mínimo", () => {
   assert.equal(fitRowHeight(900, 3, 14, 230), 290);
   assert.equal(fitRowHeight(600, 3, 14, 230), 230);
   assert.equal(fitRowHeight(900, 0, 14, 230), 230);
+});
+
+test("linhas com pouco conteúdo ficam mais baixas e tudo cabe", () => {
+  const { items, rows } = pack([{ id: "sexta", w: 5, h: 1 }, { id: "carro", w: 3, h: 1 }, { id: "news", w: 4, h: 1 },
+    { id: "cripto", w: 6, h: 1 }, { id: "cams", w: 6, h: 1 }, { id: "dia", w: 7, h: 1 }, { id: "encomendas", w: 5, h: 1 }], 12);
+  const big = rowHeights(items, rows, 900, 14, 190);
+  assert.ok(big[2] < big[0] && big[2] < big[1], "Meu dia/Encomendas mais baixos");
+  assert.ok(big.reduce((a, b) => a + b, 0) + 28 <= 900);
+  const small = rowHeights(items, rows, 578, 14, 170);
+  assert.ok(small.every((h) => h >= 170));
 });
