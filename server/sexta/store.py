@@ -17,7 +17,7 @@ from typing import Any
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
-SECRET_KEYS = {"token", "api_key", "password", "senha"}
+SECRET_KEYS = {"token", "api_key", "password", "senha", "ical1", "ical2"}
 
 
 def mask(value: str) -> str:

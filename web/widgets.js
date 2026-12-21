@@ -117,12 +117,14 @@ async function loadCar() {
     const c = await api("/api/car");
     if (!c.configured) { box.innerHTML = `<p class="muted">${esc(c.detail || "Carro não ligado ao bot.")}</p>`; return; }
     const o = c.consumo?.ontem || {}, h = c.consumo?.hoje || {};
+    const w7 = c.consumo?.media_7d || {}, prev = c.consumo?.previsao;
     const s = carSummary(c);
     $("w-car-meta").textContent = timeAgo(c.atualizado) || "";
     const semDados = !o.tem_base && !o.leituras;
     const n = (v, d = 1) => Number(v ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: d });
     const usd2 = (v) => Number(v ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     box.innerHTML = `
+      ${semDados ? "" : `<div class="w-car-mini muted">Ontem: <b>${n(o.galoes, 2)} gal</b> · <b>US$ ${usd2(o.custo_usd)}</b> · ${o.km ?? 0} km</div>`}
       <div class="w-car-label">GASTO DE ONTEM${o.dia ? ` · ${esc(new Date(o.dia + "T12:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }))}` : ""}</div>
       ${semDados ? `<p class="muted">Ainda juntando dados: o primeiro dia completo aparece amanhã.</p>` : `
       <div class="w-car-duo">
@@ -131,6 +133,8 @@ async function loadCar() {
       </div>
       <div class="w-car-row muted"><span>${n(o.litros)} L</span><span>${o.km ?? 0} km</span>
         ${o.mpg ? `<span>${n(o.mpg)} mpg</span>` : ""}</div>`}
+      ${w7.dias ? `<div class="w-car-avg muted" title="Média dos últimos ${w7.dias} dias com leitura">Média ${w7.dias} dias: US$ ${usd2(w7.custo_dia_usd)}/dia · US$ ${usd2(w7.custo_semana_usd)}/semana</div>` : ""}
+      ${prev?.texto ? `<p class="car-fuel-tip ${prev.quando === "hoje" || prev.quando === "amanhã" ? "warn" : ""}">⛽ ${esc(prev.texto)}</p>` : ""}
       <div class="w-car-state"><span class="lock ${c.travado ? "on" : "off"}">${c.travado ? "🔒 TRANCADO" : "🔓 DESTRANCADO"}</span>
         ${c.motor || c.ar?.ligado ? '<span class="eng">● LIGADO</span>' : ""}
         <span class="muted">${c.combustivel != null ? `⛽ ${c.combustivel}%` : ""}${c.autonomia_km != null ? ` · ${c.autonomia_km} km` : ""}</span></div>
@@ -160,12 +164,20 @@ function renderNews() {
     return i.site ? `<span class="nw-img nw-logo"><img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(i.site)}&sz=64" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : "";
   };
   box.innerHTML = regs.map((r) => `<div class="w-news-col"><h3>${esc(r.nome.toUpperCase())}</h3>
-    <ol>${(r.itens || []).slice(0, qtd).map((i) => `<li class="${fotos ? "com-foto" : ""}">${thumb(i)}<div><a href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${esc(i.titulo)}</a>
-      <small>${esc(i.fonte)}${i.data ? ` · ${esc(timeAgo(i.data))}` : ""}${i.traduzido ? ` · <span class="tr" title="${esc(i.original)}">traduzido do inglês</span>` : ""}</small></div></li>`).join("") || '<li class="muted">Sem notícias agora.</li>'}</ol></div>`).join("")
+    <ol>${(r.itens || []).slice(0, qtd).map((i) => `<li class="${fotos ? "com-foto" : ""}">${thumb(i)}<div><a href="${esc(i.link)}" target="_blank" rel="noopener noreferrer" data-tap="${esc(i.original || i.titulo)}" data-fonte="${esc(i.fonte)}">${esc(i.titulo)}</a>
+      <small>${esc(i.fonte)}${i.tambem?.length ? ` <span class="nw-also" title="Também em: ${esc(i.tambem.join(", "))}">+${i.tambem.length}</span>` : ""}${i.data ? ` · ${esc(timeAgo(i.data))}` : ""}${i.traduzido ? ` · <span class="tr" title="${esc(i.original)}">traduzido do inglês</span>` : ""}</small></div></li>`).join("") || '<li class="muted">Sem notícias agora.</li>'}</ol></div>`).join("")
     || '<p class="muted">Todas as regiões estão escondidas. Toque em ⋯ para escolher.</p>';
   for (const img of box.querySelectorAll("img")) img.addEventListener("error", () => img.closest(".nw-img")?.remove(), { once: true });
   $("w-news-meta").textContent = n.fonte;
 }
+// cada notícia tocada ensina o gosto (palavras e veículo): as próximas vêm nessa ordem
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.("#w-news a[data-tap]");
+  if (!a) return;
+  const body = JSON.stringify({ titulo: a.dataset.tap, fonte: a.dataset.fonte || "" });
+  try { if (!navigator.sendBeacon?.("/api/news/toque", new Blob([body], { type: "application/json" }))) throw 0; }
+  catch { fetch("/api/news/toque", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {}); }
+}, true);
 async function loadNews() {
   try { lastNews = await api("/api/news"); renderNews(); }
   catch (e) { if (!lastNews) $("w-news").innerHTML = `<p class="muted">Sem notícias agora: ${esc(e.message)}</p>`; }
@@ -533,7 +545,22 @@ every(loadCar, 600, 3); // trava e autonomia; o gasto de ontem só muda uma vez 
 })();
 every(loadNews, 1800, 4);
 every(loadChart, 1800, 2);
-every(loadWallet, 300, 3); // saldos, Aave e pools a cada 5 min (o PC guarda por 10)
+// Carteira (preços): 30 s com a tela ligada, 30 min das 22h às 6h. Saldos, Aave e pools o PC guarda por 10 min.
+(function walletLoop() {
+  const delay = () => { const h = new Date().getHours(); return (h >= 22 || h < 6 ? 1800 : 30) * 1000; };
+  const tick = async () => {
+    if (visible() && !document.body.classList.contains("editando")) {
+      // guarda a rolagem do quadro: atualizar a cada 30 s não pode pular a lista para o topo
+      const card = $("w-wallet").closest("[data-w]") || $("w-wallet");
+      const pos = [card, ...card.querySelectorAll("*")].map((e, i) => [i, e.scrollTop]).filter(([, t]) => t > 0);
+      await loadWallet();
+      const all = [card, ...card.querySelectorAll("*")];
+      for (const [i, t] of pos) if (all[i]) all[i].scrollTop = t;
+    }
+    setTimeout(tick, delay());
+  };
+  setTimeout(tick, delay());
+})();
 every(loadCams, 120, 5);
 every(refreshCamImages, 60, 5);
 document.addEventListener("visibilitychange", () => { if (visible()) loadAll(); });

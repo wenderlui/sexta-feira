@@ -4,20 +4,26 @@ const KEY = "sexta.layout.v1";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-export const NAMES = { tempo: "Tempo · Dólar", carro: "Carro", news: "Notícias", cripto: "Carteira cripto", cams: "Câmeras" };
+export const NAMES = { tempo: "Tempo · Dólar", carro: "Carro", news: "Notícias", cripto: "Carteira cripto", cams: "Câmeras",
+  sexta: "Sexta-feira", dia: "Meu dia", encomendas: "Encomendas" };
 // tamanhos numa grade de 12 colunas e linhas de meia tela: − e + mudam a largura, ↕ a altura
 export const WIDTHS = [3, 4, 5, 6, 8, 12];
 export const SIZES = [1, 2].flatMap((h) => WIDTHS.map((w) => [w, h]));
+export const VERSION = 2;
 export const DEFAULT = {
+  v: VERSION,
   list: [
-    { id: "tempo", w: 4, h: 1 }, { id: "carro", w: 3, h: 1 }, { id: "news", w: 5, h: 1 },
+    // o tempo agora fica no topo da tela; o widget continua disponível para quem quiser (olho no modo organizar)
+    { id: "tempo", w: 4, h: 1, oculto: true }, { id: "sexta", w: 5, h: 1 }, { id: "carro", w: 3, h: 1 }, { id: "news", w: 4, h: 1 },
     { id: "cripto", w: 6, h: 1 }, { id: "cams", w: 6, h: 1 },
+    { id: "dia", w: 7, h: 1 }, { id: "encomendas", w: 5, h: 1 },
   ],
   opts: {
     cripto: { patrimonio: "normal", alocacao: "normal", grafico: "pequeno", moedas: "normal", defi: "normal", trade: "normal",
       fonte: "sexta", tv_symbol: "BINANCE:POLUSDT", tv_interval: "60" },
     news: { fotos: true, qtd: 4, ocultas: [] },
     tempo: { dolar: true, foco: 0 },
+    sexta: { estilo: "mascote" },
   },
 };
 export const TV_SYMBOLS = [
@@ -44,6 +50,15 @@ export function normalize(saved) {
     list.push({ id: it.id, w: ok ? it.w : def.w, h: ok ? it.h : def.h, oculto: !!it.oculto });
   }
   for (const d of DEFAULT.list) if (!seen.has(d.id)) list.push({ ...d });
+  // v1 → v2: o tempo foi para o topo. Esconde o widget e põe a Sexta-feira no lugar dele.
+  if (!(saved.v >= 2)) {
+    const t = list.findIndex((x) => x.id === "tempo"), sx = list.findIndex((x) => x.id === "sexta");
+    if (t >= 0) {
+      const wasVisible = !list[t].oculto;
+      list[t].oculto = true;
+      if (wasVisible && sx > t) { const [it] = list.splice(sx, 1); it.oculto = false; it.w = Math.max(it.w, list[t].w); list.splice(t + 1, 0, it); }
+    }
+  }
   out.list = list;
   for (const k of Object.keys(out.opts)) {
     const o = saved.opts?.[k];
@@ -69,8 +84,82 @@ export function moveTo(list, id, target, after = false) {
   return rest;
 }
 
+/**
+ * Encaixa os widgets numa grade de `cols` colunas, na ordem, como peças: cada um vai para o próximo
+ * lugar livre onde cabe (sem voltar para trás) e depois estica para a direita enquanto houver espaço vazio ao lado — assim
+ * nenhuma linha fica com buraco, seja qual for o monitor. Devolve a posição de cada um e o total de linhas.
+ */
+export function pack(items, cols = 12) {
+  const grid = []; // grid[linha][coluna] = true se ocupado
+  const busy = (r, c) => !!grid[r]?.[c];
+  const take = (r, c) => { (grid[r] ||= [])[c] = true; };
+  const out = [];
+  let cr = 0, cc = 0; // cursor: segue em frente, nunca volta para trás (a ordem escolhida é mantida)
+  for (const it of items) {
+    const w = Math.max(1, Math.min(cols, it.w)), h = Math.max(1, it.h || 1);
+    let r = cr, c = 0;
+    for (;; r++) {
+      c = -1;
+      for (let x = r === cr ? cc : 0; x + w <= cols; x++) {
+        let ok = true;
+        for (let y = r; y < r + h && ok; y++) for (let k = x; k < x + w; k++) if (busy(y, k)) { ok = false; break; }
+        if (ok) { c = x; break; }
+      }
+      if (c >= 0) break;
+    }
+    for (let y = r; y < r + h; y++) for (let k = c; k < c + w; k++) take(y, k);
+    cr = r; cc = c + w;
+    out.push({ id: it.id, row: r, col: c, w, h });
+  }
+  // estica para a direita onde ficou vazio (o último da linha ocupa o resto)
+  for (const p of [...out].sort((a, b) => b.col - a.col)) {
+    for (;;) {
+      const k = p.col + p.w;
+      if (k >= cols) break;
+      let free = true;
+      for (let y = p.row; y < p.row + p.h; y++) if (busy(y, k)) { free = false; break; }
+      if (!free) break;
+      for (let y = p.row; y < p.row + p.h; y++) take(y, k);
+      p.w++;
+    }
+  }
+  const rows = out.reduce((m, p) => Math.max(m, p.row + p.h), 0);
+  return { items: out, rows };
+}
+
+/** Altura de cada linha para tudo caber na tela sem rolar; abaixo de `min` passa a rolar. */
+export function fitRowHeight(avail, rows, gap, min = 220) {
+  if (!rows) return min;
+  return Math.max(min, Math.floor((avail - gap * (rows - 1)) / rows));
+}
+
+// quanto cada widget precisa de altura (px) para mostrar tudo: a linha pega o maior da linha
+export const NEED = { carro: 330, cripto: 340, news: 290, cams: 260, sexta: 240, tempo: 220, dia: 240, encomendas: 200 };
+/**
+ * Altura de cada linha, proporcional ao que os widgets dela precisam: Meu dia e Encomendas
+ * (pouco conteúdo) ficam mais baixos e Carro/Carteira mais altos. Tudo cabe em `avail`;
+ * nenhuma linha fica abaixo de `min` (aí a página rola).
+ */
+export function rowHeights(items, rows, avail, gap, min = 170) {
+  const need = Array.from({ length: rows }, () => 0);
+  for (const p of items) {
+    const n = (NEED[p.id] || 260) / p.h;
+    for (let r = p.row; r < p.row + p.h; r++) need[r] = Math.max(need[r], n);
+  }
+  const free = avail - gap * (rows - 1), total = need.reduce((a, b) => a + b, 0) || 1;
+  let hs = need.map((n) => (n * free) / total);
+  // quem ficou abaixo do mínimo sobe para o mínimo e o resto divide o que sobrou
+  const low = hs.map((h) => h < min);
+  if (low.some(Boolean) && !low.every(Boolean)) {
+    const rest = free - min * low.filter(Boolean).length, tot2 = need.reduce((a, n, i) => a + (low[i] ? 0 : n), 0);
+    hs = need.map((n, i) => (low[i] ? min : Math.max(min, (n * rest) / tot2)));
+  }
+  return hs.map((h) => Math.floor(Math.max(min, h)));
+}
+
 let state = normalize((() => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } })());
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* modo privado */ } };
+save(); // grava já a versão nova (migração de v1 roda uma vez só)
 const changed = (what) => { save(); flip(apply); window.dispatchEvent(new CustomEvent("sexta:layout", { detail: what })); };
 const calm = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** Anima a troca de lugar/tamanho como no celular: cada widget desliza da posição antiga para a nova. */
@@ -98,21 +187,39 @@ function apply() {
   const c = cols();
   grid.classList.add("custom");
   grid.style.setProperty("--cols", c);
-  // altura da linha: meia tela no iPad deitado; no celular, um tamanho fixo
-  const top = grid.getBoundingClientRect().top + scrollY;
-  // iPad/PC: linhas de meia tela; celular: cada widget cresce com o que tem dentro
-  const rowH = c === 12 ? `${Math.max(200, Math.floor((innerHeight - top - 14 - 14) / 2))}px` : "minmax(240px, auto)";
-  grid.style.setProperty("--row-h", rowH);
   grid.dataset.cols = c;
+  const editing = document.body.classList.contains("editando");
+  // no modo organizar os escondidos aparecem apagados, então entram na conta
+  const shown = state.list.filter((it) => editing || !it.oculto);
+  const span = (it) => (c === 12 ? it.w : c === 2 ? (it.w >= 6 ? 2 : 1) : 1);
+  const { items, rows } = pack(shown.map((it) => ({ id: it.id, w: span(it), h: c === 1 ? 1 : it.h })), c);
+  const where = new Map(items.map((p) => [p.id, p]));
+  // PC/iPad deitado: as linhas dividem a altura que sobra na tela, então tudo aparece sem rolar
+  // (monitor alto = widgets mais altos; tela baixa = mais baixos, até um mínimo e aí rola).
+  // Celular e telas estreitas: cada widget cresce com o que tem dentro.
+  if (c === 12) {
+    const top = grid.getBoundingClientRect().top;
+    const gap = parseFloat(getComputedStyle(grid).rowGap) || 14;
+    const avail = innerHeight - top - 14;
+    const hs = rowHeights(items, rows, avail, gap, innerHeight < 800 ? 170 : 190);
+    grid.style.gridTemplateRows = hs.map((h) => `${h}px`).join(" ");
+    grid.style.setProperty("--row-h", `${hs[hs.length - 1] || 240}px`);
+  } else { grid.style.gridTemplateRows = ""; grid.style.setProperty("--row-h", "minmax(240px, auto)"); }
+  // numeração 01, 02… na ordem em que aparecem na tela (linha, depois coluna)
+  [...items].sort((a, b) => a.row - b.row || a.col - b.col).forEach((p, i) => {
+    const sp = grid.querySelector(`[data-w="${p.id}"] h2 > span`);
+    if (sp) sp.dataset.n = `${String(i + 1).padStart(2, "0")} // `;
+  });
   state.list.forEach((it, i) => {
     const el = grid.querySelector(`[data-w="${it.id}"]`);
     if (!el) return;
-    const span = c === 12 ? it.w : c === 2 ? (it.w >= 6 ? 2 : 1) : 1;
+    const p = where.get(it.id);
     el.style.order = i;
-    el.style.gridColumn = `span ${span}`;
-    el.style.gridRow = `span ${it.h}`;
+    el.style.gridColumn = p ? `${p.col + 1} / span ${p.w}` : `span ${span(it)}`;
+    el.style.gridRow = p ? `${p.row + 1} / span ${p.h}` : `span ${it.h}`;
     el.classList.toggle("w-oculto", !!it.oculto);
     el.dataset.size = `${it.w}x${it.h}`;
+    el.dataset.fit = p ? `${p.w}` : "";
     const lab = el.querySelector(".we-size b");
     if (lab) lab.textContent = `${it.w}×${it.h}`;
     const eye = el.querySelector("[data-we=olho]");
@@ -128,6 +235,9 @@ const BROWSER = typeof window !== "undefined" && typeof document !== "undefined"
 if (BROWSER) {
   window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(apply, 120); });
   window.addEventListener("sexta:page", () => setTimeout(apply, 30));
+  // o topo muda de altura (alerta de clima, troca de linha no tablet): recalcula a altura das linhas
+  const tb = document.querySelector(".topbar");
+  if (tb && typeof ResizeObserver !== "undefined") new ResizeObserver(() => { clearTimeout(resizeT); resizeT = setTimeout(apply, 120); }).observe(tb);
 }
 
 // ---------------- Modo de edição ----------------
@@ -238,7 +348,7 @@ function setup() {
     if (!el.querySelector(".w-edit")) el.prepend(toolbar(el.dataset.w));
     // atalho: o ⚙ de opções também fica no canto do widget, fora do modo de edição
     const h2 = el.querySelector("h2");
-    if (h2 && ["cripto", "news", "tempo"].includes(el.dataset.w) && !h2.querySelector(".w-optbtn")) {
+    if (h2 && ["cripto", "news", "tempo", "sexta"].includes(el.dataset.w) && !h2.querySelector(".w-optbtn")) {
       const b = Object.assign(document.createElement("button"), { type: "button", className: "w-optbtn", textContent: "⋯", title: "Opções" });
       b.setAttribute("aria-label", `Opções de ${NAMES[el.dataset.w]}`);
       b.addEventListener("click", (ev) => { ev.stopPropagation(); openOptions(el.dataset.w); });
@@ -398,6 +508,11 @@ function optionsHtml(id) {
         <button type="button" class="btn" id="city-find">BUSCAR</button></div>
       <ul class="city-res" id="city-res"></ul><p class="muted" id="city-msg"></p>`;
   }
+  if (id === "sexta") {
+    return `<p class="muted">Como a Sexta aparece neste aparelho.</p>
+      ${seg("estilo", o.estilo, [["mascote", "Mascote (desenho)"], ["hud", "Rosto futurista"]])}
+      <p class="muted">Toque no mascote para fazer carinho e na janela para ver o tempo.</p>`;
+  }
   return "";
 }
 async function api(path, opts = {}) {
@@ -471,6 +586,7 @@ export function openOptions(id) {
       else if (t.name === "qtd") o.qtd = Number(t.value);
       else if (t.name === "reg") o.ocultas = [...box.querySelectorAll("input[name=reg]")].filter((x) => !x.checked).map((x) => x.value);
     } else if (id === "tempo" && t.name === "dolar") o.dolar = t.checked;
+    else if (id === "sexta" && t.name === "estilo") o.estilo = t.value;
     else return;
     changed(id);
   };

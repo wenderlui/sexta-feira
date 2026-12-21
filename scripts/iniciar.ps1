@@ -17,6 +17,12 @@ $req = if (Test-Path "requirements-voz.txt") { "requirements-voz.txt" } else { "
 # Só escuta no próprio PC; o Tailscale publica em HTTPS para os seus aparelhos.
 # O registro fica em logs\servidor.log (útil quando roda escondido pela Tarefa Agendada).
 New-Item -ItemType Directory -Force -Path "logs" | Out-Null
+# Registro que se apaga sozinho: passou de 20 MB, vira servidor-AAAA-MM-DD.log; os de mais de 30 dias saem.
+$log = "logs\servidor.log"
+if ((Test-Path $log) -and ((Get-Item $log).Length -gt 20MB)) {
+  Move-Item $log ("logs\servidor-{0:yyyy-MM-dd-HHmm}.log" -f (Get-Date)) -Force -ErrorAction SilentlyContinue
+}
+Get-ChildItem "logs\servidor-*.log" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-30) } | Remove-Item -Force -ErrorAction SilentlyContinue
 # O uvicorn escreve o registro no stderr; no PowerShell 5.1 com "Stop" isso abortaria o script,
 # então o redirecionamento fica a cargo do cmd.
 $ErrorActionPreference = "Continue"

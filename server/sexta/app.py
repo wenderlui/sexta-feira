@@ -9,6 +9,7 @@ import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -27,6 +28,7 @@ from .cameras import Alerts, Watchman
 from .inbox import Inbox
 from . import market, news as news_mod
 from .fuel import FuelLog, summary as fuel_summary
+from . import vigias, news_rank, saude, cerebro
 from .bot import BotError
 import base64
 import binascii
@@ -43,6 +45,7 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1)
     image: str | None = None  # JPEG em base64 (sem o prefixo data:)
+    pessoa: str | None = Field(default=None, max_length=40)  # quem fala no iPad (padrão: SEXTA_PESSOA_TELA)
 
 class TtsRequest(BaseModel):
     text: str
@@ -179,6 +182,53 @@ def _apply_prefs(settings: Settings, prefs: dict) -> None:
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 
 
+class NewsTap(BaseModel):
+    titulo: str = Field(max_length=400)
+    fonte: str = Field("", max_length=120)
+
+
+class ConversaIn(BaseModel):
+    texto: str = Field(min_length=1, max_length=4000)
+    pessoa: str = Field(default="", max_length=40)
+    canal: str = Field(default="whatsapp", pattern=r"^[a-z]{2,16}$")
+
+
+class MemoriaIn(BaseModel):
+    texto: str = Field(min_length=1, max_length=400)
+    tipo: str = "fato"
+    pessoa: str = Field(default="", max_length=40)
+
+
+class MemoriaPatch(BaseModel):
+    texto: str | None = Field(default=None, max_length=400)
+    tipo: str | None = None
+    pessoa: str | None = Field(default=None, max_length=40)
+    ativo: bool | None = None
+
+
+class LembreteIn(BaseModel):
+    texto: str = Field(default="", max_length=200)
+    quando: str = Field(min_length=1, max_length=120)
+    para: str = Field(default="", max_length=40)
+    pessoa: str = Field(default="", max_length=40)
+
+
+class ComprasIn(BaseModel):
+    itens: str = Field(min_length=1, max_length=500)
+    pessoa: str = Field(default="", max_length=40)
+
+
+class PresencaIn(BaseModel):
+    pessoa: str = Field(min_length=1, max_length=40)
+    estado: str = Field(pattern=r"^(chegou|saiu)$")
+
+
+class AnswerIn(BaseModel):
+    id: str = Field(max_length=80)
+    resposta: bool
+    pessoa: str = Field("", max_length=60)
+
+
 def create_app(
     settings: Settings | None = None,
     client: httpx.AsyncClient | None = None,
@@ -237,6 +287,79 @@ def create_app(
                 logging.getLogger("sexta").info("Câmeras sem foto nova agora: %s", exc)
             await asyncio.sleep(settings.camera_snap)
 
+    vstate = vigias.VigiaState(store.path.parent / "vigias.json")
+
+    async def notify(texto: str, tipo: str = "aviso", whatsapp: bool = True, de: str = "Sexta-feira",
+                     para: str = "donos") -> dict:
+        """Avisa na tela do iPad (recado) e, se pedir, no WhatsApp dos donos pelo bot."""
+        item = inbox.add(texto, de, kind=tipo)
+        sent = False
+        if whatsapp:
+            bot = state["home"].bot() if state.get("home") else None
+            if bot:
+                try:
+                    await bot.avisar(texto, para)
+                    sent = True
+                except Exception as exc:  # bot fora do ar ou versão antiga sem /avisar
+                    logging.getLogger("sexta").info("Aviso no WhatsApp falhou: %s", exc)
+        return {"recado": item["id"], "whatsapp": sent}
+
+    # Perguntas sim/não feitas no WhatsApp (pelo bot): id → {quando, ate, fazer(resposta, pessoa) → texto}
+    questions: dict[str, dict] = {}
+
+    async def ask(pergunta_id: str, texto: str, fazer, validade_min: int = 60, para: str = "donos") -> bool:
+        """Pergunta no WhatsApp; quando um dono responder, roda `fazer(sim: bool, pessoa: str)` e o bot
+        responde o texto que ela devolver. Sem bot, a pergunta vira só um recado no iPad."""
+        questions[pergunta_id] = {"ate": time.time() + validade_min * 60, "fazer": fazer}
+        bot = state["home"].bot() if state.get("home") else None
+        inbox.add(texto, "Sexta-feira", kind="pergunta")
+        if not bot:
+            return False
+        try:
+            await bot.perguntar(texto, pergunta_id, para, validade_min)
+            return True
+        except Exception as exc:
+            logging.getLogger("sexta").info("Pergunta no WhatsApp falhou: %s", exc)
+            return False
+
+    async def _vigias():
+        # A cada 10 min: Aave (fator de saúde) e combustível (abasteça hoje/amanhã).
+        log = logging.getLogger("sexta")
+        await asyncio.sleep(90)
+        while True:
+            try:
+                if _addresses():
+                    chain = await _holdings()
+                    for a in vigias.aave_decide(vstate.data, chain.get("aave") or [],
+                                                settings.aave_warn, settings.aave_danger):
+                        await notify(a["texto"], "aave")
+                        log.info("Aviso da Aave: %s", a["texto"])
+            except Exception as exc:
+                log.info("Vigia da Aave sem leitura agora: %s", exc)
+            try:
+                f = _fuel()
+                tz = ZoneInfo(settings.timezone)
+                today = datetime.now(tz).date().isoformat()
+                last = (f.get("abastecimentos") or [{}])[-1].get("quando")
+                msg = vigias.fuel_decide(vstate.data, f.get("previsao"), today, last)
+                if msg and datetime.now(tz).hour >= 7:
+                    await notify(msg, "carro")
+                elif msg:  # de madrugada não avisa: deixa para depois das 7h
+                    vstate.data["combustivel"].pop("dia", None)
+            except Exception as exc:
+                log.info("Vigia do combustível falhou: %s", exc)
+            # cópia de segurança: uma por noite, depois das 3h
+            try:
+                now = datetime.now(ZoneInfo(settings.timezone))
+                if now.hour >= 3 and vstate.data.get("backup") != now.date().isoformat():
+                    out = await saude.backup_async(store.path.parent, [Path(settings.bot_dir)], store.path.parent / "backups")
+                    vstate.data["backup"] = now.date().isoformat()
+                    log.info("Cópia de segurança: %s", out.name)
+            except Exception as exc:
+                log.warning("Cópia de segurança falhou: %s", exc)
+            vstate.save()
+            await asyncio.sleep(600)
+
     async def _warm():
         log = logging.getLogger("sexta")
         # IA e Whisper sobem juntos, enquanto a pessoa ainda está falando.
@@ -279,7 +402,14 @@ def create_app(
         )
         kwargs = {k: v for k, v in (("search", search), ("news", news)) if v}
         state["home"] = Home(state["client"], store)
-        state["assistant"] = Assistant(state["client"], settings, home=state["home"], **kwargs)
+        state["brain"] = cerebro.Brain(settings, store, state["client"], store.path.parent, notify, ask, hooks={
+            "car_status": lambda: _from_bot("car", settings.car_ttl, "/carro"),
+            "cameras": _cameras,
+            "car_cmd": _car_cmd,
+            "arm": lambda on: _arm(on),
+            "weather": weather,
+        })
+        state["assistant"] = Assistant(state["client"], settings, home=state["home"], brain=state["brain"], **kwargs)
         state["watch"] = Watchman(settings, store, state["home"], alerts or Alerts(), state["assistant"].look)
         # Modo espera: nada é carregado na placa de vídeo ao ligar. A IA e o Whisper sobem
         # quando o iPad avisa que alguém começou a falar (/api/wake) e saem depois de
@@ -287,17 +417,25 @@ def create_app(
         state["reaper"] = asyncio.create_task(_reaper())
         state["car_watch"] = asyncio.create_task(_car_watch())
         state["cam_watch"] = asyncio.create_task(_cam_watch())
+        state["vigias"] = asyncio.create_task(_vigias())
+        state["brain_loop"] = asyncio.create_task(state["brain"].loop())
         try:
             yield
         finally:
             state["reaper"].cancel()
             state["car_watch"].cancel()
             state["cam_watch"].cancel()
+            state["vigias"].cancel()
+            state["brain_loop"].cancel()
             if own:
                 await state["client"].aclose()
 
     app = FastAPI(title="Sexta-feira", version="0.1.0", lifespan=lifespan)
     app.state.cache = cache  # os testes controlam o relógio
+    app.state.notify = notify
+    app.state.ask = ask
+    app.state.questions = questions
+    app.state.vigias = vstate
 
     @app.middleware("http")
     async def no_stale_web(request: Request, call_next):
@@ -327,6 +465,35 @@ def create_app(
     @app.get("/api/health")
     async def health():
         return {"status": "ok"}
+
+    @app.get("/api/saude")
+    async def saude_route():
+        """Tudo num lugar só: servidor, IA, bot e WhatsApp, Tailscale, disco, carro, cópia da noite."""
+        items = [saude.item("Servidor", saude.OK, f"ligado há {system._snapshot()['uptime_s'] // 3600} h")]
+        items.append(await saude.ollama(state["client"], settings.ollama_url, [settings.chat_model, settings.vision_model]))
+        bot = state["home"].bot()
+        if not bot:
+            items.append(saude.item("Bot do WhatsApp", saude.ATENCAO, "não ligado ao painel (Ajustes › CONEXÕES)"))
+        else:
+            try:
+                s = await bot.json("/saude", timeout=5)
+                items.append(saude.item("Bot do WhatsApp", saude.OK, "respondendo"))
+                if "whatsapp" in s:
+                    items.append(saude.item("WhatsApp", saude.OK if s["whatsapp"] else saude.ERRO,
+                                            "conectado" if s["whatsapp"] else "desconectado: abra a janela do bot e veja se pede QR"))
+            except Exception as exc:
+                items.append(saude.item("Bot do WhatsApp", saude.ERRO, str(exc)))
+        items.append(await asyncio.to_thread(saude.tailscale))
+        items.append(saude.disk(store.path.parent))
+        if bot:
+            items.append(saude.age("Carro (Bluelink)", fuel_log.rows[-1]["t"] if fuel_log.rows else None, 30, 72, "leitura"))
+        items.append(saude.age("Cópia de segurança", saude.last_backup(store.path.parent / "backups"), 30, 72, "cópia"))
+        return saude.report(items)
+
+    @app.post("/api/saude/backup")
+    async def saude_backup():
+        out = await saude.backup_async(store.path.parent, [Path(settings.bot_dir)], store.path.parent / "backups")
+        return {"ok": True, "arquivo": out.name}
 
     def _cities() -> list[dict]:
         """Cidades do clima (AJUSTES); a primeira é a principal. Vazio = a do .env."""
@@ -415,8 +582,11 @@ def create_app(
     async def chat(req: ChatRequest):
         history = [m.model_dump() for m in req.messages]
         image = req.image if req.image and wants_vision(history[-1]["content"]) else None
+        pessoa = state["brain"].person(req.pessoa or settings.pessoa_tela)
         try:
-            return await state["assistant"].reply(history, await _panel(), image_b64=image)
+            out = await state["assistant"].reply(history, await _panel(), image_b64=image, pessoa=pessoa)
+            state["brain"].after_turn(pessoa, "tela", history[-1]["content"], out.get("text", ""))
+            return out
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         except httpx.HTTPError as exc:
@@ -517,9 +687,12 @@ def create_app(
             values[k] = v.rstrip("/") if allowed[k]["type"] == "url" else v
         store.set_connection(cid, values)
         try:
-            detail = await state["home"].check(cid)
+            if cid in cerebro.CONNECTIONS:
+                detail = await state["brain"].check(cid)
+            else:
+                detail = await state["home"].check(cid)
             ok = True
-        except HomeError as exc:
+        except (HomeError, cerebro.CheckError) as exc:
             detail, ok = str(exc), False
         return {"ok": ok, "detail": detail, "saved": store.public_connection(cid)}
 
@@ -650,13 +823,14 @@ def create_app(
             raise HTTPException(status_code=404, detail="Sem imagem dessa câmera.")
         return Response(content=jpeg, media_type="image/jpeg")
 
-    async def _snap(cam_id: str) -> None:
+    async def _snap(cam_id: str) -> bytes | None:
         if cam_id.startswith("blink:"):
             bot = state["home"].bot()
             if not bot:
                 raise HomeError("bot do WhatsApp não conectado")
             jpeg = await bot.image(f"/cameras/{cam_id[6:]}/foto-nova", method="POST", timeout=60)
             cache._data[f"cam:{cam_id}"] = (cache._clock(), jpeg)
+            return jpeg
         else:
             await state["home"].camera_refresh(cam_id)
             _forget(f"cam:{cam_id}")
@@ -711,13 +885,24 @@ def create_app(
             if not force and _recent(by_id[cam_id], max(60, settings.camera_snap - 300)):
                 continue
             try:
-                await _snap(cam_id)
+                jpeg = await _snap(cam_id)
                 done.append(cam_id)
+                if jpeg and state.get("brain"):  # a IA compara com a foto anterior (só chama a visão se mudou)
+                    try:
+                        await state["brain"].saw_camera(cam_id, by_id[cam_id].get("name", cam_id), jpeg)
+                    except Exception as exc:
+                        logging.getLogger("sexta").info("Olhar da câmera %s falhou: %s", cam_id, exc)
             except (HomeError, BotError, httpx.HTTPError) as exc:
                 logging.getLogger("sexta").info("Foto de %s não saiu: %s", cam_id, exc)
         return done
 
     app.state.snap_widget_cams = snap_widget_cams
+
+    async def _arm(on: bool) -> dict:
+        try:
+            return await camera_arm("on" if on else "off")
+        except HTTPException as exc:
+            raise RuntimeError(exc.detail) from exc
 
     @app.post("/api/cameras/arm/{on}")
     async def camera_arm(on: str):
@@ -797,6 +982,12 @@ def create_app(
             raise HTTPException(status_code=502, detail="O bot não confirmou o comando. Confira o carro antes de tentar de novo.")
         return r
 
+    async def _car_cmd(acao: str, c: int = 22) -> dict:
+        try:
+            return await car_command(acao, c)
+        except HTTPException as exc:
+            raise RuntimeError(exc.detail) from exc
+
     @app.get("/api/car/fuel")
     async def car_fuel():
         return _fuel()
@@ -804,9 +995,19 @@ def create_app(
     # ---------------- Notícias da região ----------------
     regions = news_mod.parse_regions(settings.news_regions)
 
+    interests = news_rank.Interests(store.path.parent / "interesses.json")
+
     @app.get("/api/news")
     async def news_route():
-        return await _serve("news", settings.news_ttl, lambda c, _s: news_mod.fetch_news(c, regions, (settings.ollama_url, settings.chat_model)), news_mod.merge_news)
+        data = await _serve("news", settings.news_ttl, lambda c, _s: news_mod.fetch_news(c, regions, (settings.ollama_url, settings.chat_model)), news_mod.merge_news)
+        # sem repetir a mesma notícia e na ordem do gosto (aprende com os toques em /api/news/toque)
+        return {**data, "regioes": [{**r, "itens": news_rank.rank(r.get("itens") or [], interests)} for r in data.get("regioes", [])],
+                "toques": interests.clicks}
+
+    @app.post("/api/news/toque")
+    async def news_tap(body: NewsTap):
+        interests.click(body.titulo, body.fonte)
+        return {"ok": True, "toques": interests.clicks}
 
     # ---------------- Gráfico de 7 dias e carteira ----------------
     @app.get("/api/chart")
@@ -1000,6 +1201,152 @@ def create_app(
                          body.clima.model_dump() if body.clima else None)
         logging.getLogger("sexta").info("Recado de %s: %s", item["de"] or "?", item["texto"][:80])
         return item
+
+    @app.post("/api/resposta")
+    async def answer(body: AnswerIn, request: Request):
+        """O bot repassa o "sim"/"não" de um dono para uma pergunta da Sexta (mesmo token dos recados)."""
+        _check_inbox(request)
+        q = questions.pop(body.id, None)
+        if not q or q["ate"] < time.time():
+            return {"ok": False, "texto": "⌛ Essa pergunta já passou. Se ainda quiser, peça de novo."}
+        try:
+            texto = await q["fazer"](body.resposta, body.pessoa)
+        except Exception as exc:
+            logging.getLogger("sexta").warning("Resposta %s falhou: %s", body.id, exc)
+            return {"ok": False, "texto": f"😕 Não consegui: {exc}"}
+        return {"ok": True, "texto": texto or ("👍 Combinado." if body.resposta else "👌 Tudo bem.")}
+
+    # ---------------- Cérebro único: conversa do WhatsApp, memória, lembretes, agenda ----------------
+    @app.post("/api/conversa")
+    async def conversa(body: ConversaIn, request: Request):
+        """O bot do WhatsApp manda a conversa dos donos para cá: mesma memória e ferramentas do iPad."""
+        _check_inbox(request)
+        brain = state["brain"]
+        pessoa = brain.person(body.pessoa)
+        texto = body.texto.strip()
+        rev = brain.review_reply(pessoa, texto)
+        if rev:
+            return {"texto": rev, "pessoa": pessoa}
+        history = brain.memory.recent_history(pessoa, body.canal) + [{"role": "user", "content": texto}]
+        try:
+            out = await state["assistant"].reply(history, await _panel(), pessoa=pessoa)
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=503, detail=f"IA local fora do ar: {exc.__class__.__name__}")
+        brain.after_turn(pessoa, body.canal, texto, out.get("text", ""))
+        return {"texto": out.get("text", ""), "pessoa": pessoa, "fontes": out.get("sources", [])[:3]}
+
+    def _tipo(t: str | None) -> str:
+        if t and t not in cerebro.TIPOS:
+            raise HTTPException(status_code=422, detail="Tipo desconhecido.")
+        return t or "fato"
+
+    @app.get("/api/memoria")
+    async def memoria_list(q: str = "", pessoa: str = "", desligadas: bool = False):
+        mem = state["brain"].memory
+        items = mem.list(pessoa or None, ativo=None if desligadas else True, q=q[:100])
+        return {"memorias": items, "estatisticas": mem.stats(), "pessoas": state["brain"].people + ["casa"],
+                "tipos": list(cerebro.TIPOS)}
+
+    @app.post("/api/memoria")
+    async def memoria_add(body: MemoriaIn):
+        brain = state["brain"]
+        pessoa = "casa" if body.pessoa == "casa" else brain.person(body.pessoa or settings.pessoa_tela)
+        r = await brain.memory.remember(body.texto, pessoa, _tipo(body.tipo), "ajustes", confirmado=True)
+        if r["acao"] == "recusada":
+            raise HTTPException(status_code=422, detail=r["motivo"])
+        return r
+
+    @app.patch("/api/memoria/{mid}")
+    async def memoria_edit(mid: int, body: MemoriaPatch):
+        mem = state["brain"].memory
+        if not mem.get(mid):
+            raise HTTPException(status_code=404, detail="Lembrança não encontrada.")
+        if body.ativo is not None:
+            mem.set_active(mid, body.ativo)
+        if body.texto is not None or body.tipo is not None or body.pessoa is not None:
+            if body.texto is not None and cerebro.SENSIVEL.search(body.texto):
+                raise HTTPException(status_code=422, detail="Parece senha, cartão, CPF ou chave: isso eu não guardo.")
+            await mem.edit(mid, body.texto, _tipo(body.tipo) if body.tipo else None, body.pessoa)
+        mem.confirm([mid])
+        return mem.get(mid)
+
+    @app.delete("/api/memoria/{mid}")
+    async def memoria_delete(mid: int):
+        if not state["brain"].memory.delete(mid):
+            raise HTTPException(status_code=404, detail="Lembrança não encontrada.")
+        return {"ok": True}
+
+    def _reminders_view() -> dict:
+        r = state["brain"].reminders
+        return {"lembretes": r.pending(), "compras": r.lista}
+
+    @app.get("/api/lembretes")
+    async def lembretes_list():
+        return _reminders_view()
+
+    @app.post("/api/lembretes")
+    async def lembretes_add(body: LembreteIn):
+        brain = state["brain"]
+        pessoa = brain.person(body.pessoa or settings.pessoa_tela)
+        para = "todos" if body.para == "todos" else brain.person(body.para) if body.para else pessoa
+        try:
+            item = brain.reminders.add(body.texto, body.quando, pessoa, para)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        return {"lembrete": item, **_reminders_view()}
+
+    @app.delete("/api/lembretes/{rid}")
+    async def lembretes_cancel(rid: str):
+        if not re.fullmatch(r"[0-9a-f]{8}", rid) or not state["brain"].reminders.cancel(rid):
+            raise HTTPException(status_code=404, detail="Lembrete não encontrado.")
+        return _reminders_view()
+
+    @app.post("/api/compras")
+    async def compras_add(body: ComprasIn):
+        brain = state["brain"]
+        brain.reminders.shop_add(cerebro.split_items(body.itens), brain.person(body.pessoa or settings.pessoa_tela))
+        return _reminders_view()
+
+    @app.delete("/api/compras/{item}")
+    async def compras_remove(item: str):
+        if not state["brain"].reminders.shop_remove([item[:80]]):
+            raise HTTPException(status_code=404, detail="Item não está na lista.")
+        return _reminders_view()
+
+    @app.get("/api/agenda")
+    async def agenda_route():
+        try:
+            return await state["brain"].refresh_agenda()
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=502, detail=f"Agenda: {exc}")
+
+    @app.get("/api/encomendas")
+    async def encomendas_route():
+        try:
+            return await state["brain"].refresh_packages()
+        except Exception as exc:  # IMAP recusou, sem rede
+            raise HTTPException(status_code=502, detail=f"Gmail: {exc.__class__.__name__}")
+
+    @app.get("/api/presenca")
+    async def presenca_get():
+        brain = state["brain"]
+        return {"configurado": bool(brain.phones()), **brain.presence.status()}
+
+    @app.post("/api/presenca")
+    async def presenca_set(body: PresencaIn, request: Request):
+        """Atalho do iPhone (automação 'ao sair/chegar em casa'): mesmo token dos recados."""
+        _check_inbox(request)
+        brain = state["brain"]
+        nome = brain.person(body.pessoa)
+        brain.presence.set_manual(nome, body.estado)
+        names = [p["nome"] for p in brain.phones()] or brain.people
+        for ev in brain.presence.update(names if nome in names else names + [nome], set()):
+            await brain.presence_event(ev)
+        return brain.presence.status()
+
+    @app.get("/api/cameras/novidades")
+    async def camera_news():
+        return {"novidades": state["brain"].camera_news()}
 
     @app.get("/api/inbox")
     async def inbox_list(limit: int = 30):

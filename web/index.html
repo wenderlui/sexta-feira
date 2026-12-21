@@ -28,18 +28,38 @@
   </div>
 
   <header class="topbar">
-    <div class="brand">
-      <span class="brand-name">SEXTA-FEIRA</span>
-      <span class="brand-sub" id="greeting">assistente pessoal</span>
+    <div class="hdr-left">
+      <div class="brand">
+        <span class="brand-name">SEXTA-FEIRA</span>
+        <span class="brand-sub" id="greeting">assistente pessoal</span>
+      </div>
+      <div class="hdr-wx sem-dados" id="hdr-wx" role="group" aria-label="Tempo agora">
+        <canvas id="hdr-sky" aria-hidden="true"></canvas>
+        <div class="hdr-wx-data">
+          <b id="hdr-temp">--°</b>
+          <span id="hdr-desc"></span>
+          <small id="hdr-extra"></small>
+        </div>
+        <span class="hdr-alert" id="hdr-alert" hidden></span>
+      </div>
     </div>
-    <div class="clock">
-      <span id="clock-time">--:--<small>--</small></span>
-      <span id="clock-date"></span>
+    <div class="hdr-mid">
+      <div class="clock">
+        <span id="clock-time">--:--<small>--</small></span>
+        <span id="clock-date"></span>
+      </div>
+      <div class="hdr-fx" id="hdr-fx" aria-label="Dólar em reais">
+        <small>DÓLAR</small>
+        <b>R$ <span id="hdr-usd">--</span></b>
+        <span id="hdr-usd-chg"></span>
+      </div>
     </div>
     <div class="chips">
-      <span class="chip" id="chip-link"><i></i>LINK</span>
-      <span class="chip" id="chip-ai"><i></i>IA</span>
-      <span class="chip" id="chip-voice"><i></i>VOZ</span>
+      <div class="chip-row">
+        <span class="chip" id="chip-link" title="Ligação com o PC"><i></i>LINK</span>
+        <span class="chip" id="chip-ai" title="IA local"><i></i>IA</span>
+        <span class="chip" id="chip-voice" title="Voz"><i></i>VOZ</span>
+      </div>
       <span class="status" id="status" role="status"></span>
       <nav class="qbar" aria-label="Comandos">
         <div class="pager" aria-label="Telas">
@@ -70,7 +90,7 @@
     <section class="panel w-tempo" data-w="tempo" id="w-tempo" aria-labelledby="wt-title">
       <div class="w-sky" id="w-sky" aria-hidden="true"></div>
       <h2 id="wt-title"><span>TEMPO · DÓLAR</span> <em id="w-city"></em></h2>
-      <div class="w-tempo-grid">
+      <div class="w-tempo-wrap"><div class="w-tempo-grid">
         <div class="w-weather">
           <div class="w-now"><span id="w-icon" class="w-anim" aria-hidden="true"></span>
             <div><div class="temp"><span id="w-temp" class="num">--</span><sup>°C</sup></div>
@@ -84,7 +104,7 @@
           <div class="w-fx-item small"><span class="fx-name">DÓLAR</span>
             <div class="w-fx-val">R$ <b id="w-usd" class="num">--</b></div><em id="w-usd-chg"></em></div>
         </div>
-      </div>
+      </div></div>
     </section>
     <section class="panel w-carro" data-w="carro" aria-labelledby="wc-title">
       <h2 id="wc-title"><span>CARRO</span> <em id="w-car-meta"></em></h2>
@@ -115,6 +135,23 @@
     <section class="panel w-cams" data-w="cams" aria-labelledby="wcam-title">
       <h2 id="wcam-title"><span>CÂMERAS</span> <em id="w-cams-meta"></em></h2>
       <div class="w-cams-grid" id="w-cams"></div>
+    </section>
+    <section class="panel w-sexta" data-w="sexta" aria-labelledby="wsx-title">
+      <h2 id="wsx-title"><span>SEXTA-FEIRA</span> <em id="w-face-meta"></em></h2>
+      <div class="w-face" id="w-face" role="img" aria-label="Rosto da Sexta-feira"></div>
+      <p class="w-face-say" id="w-face-say" aria-live="polite"></p>
+    </section>
+    <section class="panel w-dia" data-w="dia" aria-labelledby="wd-title">
+      <h2 id="wd-title"><span>MEU DIA</span> <em id="w-dia-meta"></em></h2>
+      <div class="w-dia" id="w-dia"><p class="muted">Carregando…</p></div>
+      <form class="w-shop-add" id="w-shop-add" autocomplete="off">
+        <input id="w-shop-q" maxlength="200" placeholder="Pôr na lista de compras: leite, pão…" aria-label="Itens para a lista de compras">
+        <button type="submit" class="btn">＋</button>
+      </form>
+    </section>
+    <section class="panel w-enc" data-w="encomendas" aria-labelledby="we-title">
+      <h2 id="we-title"><span>ENCOMENDAS</span> <em id="w-enc-meta"></em></h2>
+      <div class="w-enc" id="w-enc"><p class="muted">Carregando…</p></div>
     </section>
   </main>
 
@@ -267,12 +304,15 @@
         <button role="tab" aria-selected="false" data-tab="tab-carteira">CARTEIRA</button>
         <button role="tab" aria-selected="false" data-tab="tab-recados">RECADOS</button>
         <button role="tab" aria-selected="false" data-tab="tab-voz">VOZ</button>
+        <button role="tab" aria-selected="false" data-tab="tab-memoria">MEMÓRIA</button>
+        <button role="tab" aria-selected="false" data-tab="tab-saude">SAÚDE</button>
         <button role="tab" aria-selected="false" data-tab="tab-sobre">DADOS</button>
       </div>
       <div class="modal-body">
         <section id="tab-tela" role="tabpanel">
           <h3 class="set-h">TEMA</h3>
           <div class="themes" id="themes" role="radiogroup" aria-label="Tema do painel"></div>
+          <label class="set-check"><input type="checkbox" id="wxbg-toggle" checked> Fundo com o tempo de agora em Lowell (chuva, neve, nuvens, estrelas)</label>
           <h3 class="set-h">PAINEL</h3>
           <p class="muted">Mude os widgets de lugar e de tamanho, como no celular. Fica salvo neste aparelho.</p>
           <button type="button" class="btn primary" id="btn-organizar">ORGANIZAR O PAINEL</button>
@@ -361,6 +401,29 @@
             <div class="field"><span></span><span class="saved-note" id="voice-saved" role="status"></span></div>
           </form>
         </section>
+        <section id="tab-memoria" role="tabpanel" hidden>
+          <h3 class="set-h">O QUE A SEXTA LEMBRA</h3>
+          <p class="muted" id="mem-stats">Carregando…</p>
+          <form class="mem-add" id="mem-add" autocomplete="off">
+            <input id="mem-texto" maxlength="400" placeholder="Ensinar algo: ex.: A Rafaela não come carne vermelha" aria-label="Nova lembrança">
+            <select id="mem-pessoa" aria-label="Sobre quem"></select>
+            <select id="mem-tipo" aria-label="Tipo"></select>
+            <button type="submit" class="btn">GUARDAR</button>
+          </form>
+          <div class="mem-filter"><input id="mem-q" type="search" placeholder="Procurar na memória" aria-label="Procurar na memória">
+            <label class="set-check"><input type="checkbox" id="mem-off"> mostrar desligadas</label></div>
+          <ul class="mem-list" id="mem-list"></ul>
+          <p class="muted">Ela aprende sozinha com as conversas (iPad e WhatsApp) e toda noite às 21h30 pergunta no WhatsApp se
+            o que aprendeu está certo. Senhas, cartões, CPF e chaves ela nunca guarda. Tudo fica só no PC (data\memoria.db).</p>
+        </section>
+        <section id="tab-saude" role="tabpanel" hidden>
+          <h3 class="set-h">SAÚDE DO SISTEMA</h3>
+          <p class="muted" id="saude-geral">Conferindo…</p>
+          <ul class="saude-list" id="saude-list"></ul>
+          <div class="row-btns"><button type="button" class="btn" id="saude-refresh">CONFERIR DE NOVO</button>
+            <button type="button" class="btn" id="saude-backup">FAZER CÓPIA AGORA</button></div>
+          <p class="muted">A cópia de segurança roda sozinha toda noite (pasta data\backups, dentro do OneDrive). Ficam as 14 últimas.</p>
+        </section>
         <section id="tab-sobre" role="tabpanel" hidden>
           <div id="data-info"></div>
         </section>
@@ -378,5 +441,9 @@
   </dialog>
   <script type="module" src="layout.js"></script>
   <script type="module" src="widgets.js"></script>
+  <script type="module" src="weather-bg.js"></script>
+  <script type="module" src="hdr-wx.js"></script>
+  <script type="module" src="dia.js"></script>
+  <script type="module" src="rosto.js"></script>
 </body>
 </html>

@@ -29,7 +29,10 @@ diga que não encontrou, sem deduzir nem misturar informações de outros assunt
 Nunca invente dados. Se não souber, diga que não sabe.
 Ações fora do computador (pagar, enviar mensagem, comprar) você nunca faz sozinha: só sugere.
 Quando ele pedir para ligar, desligar ou ajustar luzes, TV, ar-condicionado ou outros aparelhos da casa,
-use controlar_casa (se existir) e confirme em poucas palavras o que fez."""
+use controlar_casa (se existir) e confirme em poucas palavras o que fez.
+Você tem memória de longo prazo: quando pedirem para lembrar ou esquecer algo, use lembrar ou esquecer.
+Para lembretes ("me lembra..."), lista de compras, agenda e encomendas, use as ferramentas com esses nomes
+e responda com o que elas devolverem."""
 
 HOME_TOOL = {
     "type": "function",
@@ -256,8 +259,9 @@ NUM_CTX = 8192
 
 class Assistant:
     def __init__(self, client: httpx.AsyncClient, settings: Settings, search=web_search,
-                 news=news_search, home=None):
+                 news=news_search, home=None, brain=None):
         self.home = home
+        self.brain = brain
         self.client = client
         self.s = settings
         self.search = search
@@ -287,8 +291,12 @@ class Assistant:
         history: list[dict[str, str]],
         panel: dict[str, Any],
         image_b64: str | None = None,
+        pessoa: str | None = None,
     ) -> dict[str, Any]:
-        """history: [{role: user|assistant, content: str}], a última é a pergunta."""
+        """history: [{role: user|assistant, content: str}], a última é a pergunta.
+
+        pessoa: quem está falando (Wender, Rafaela). Com o cérebro ligado, entra o que ela lembra
+        dessa pessoa e as ferramentas de memória, lembretes, lista, agenda e encomendas."""
         history = [
             {"role": m["role"], "content": str(m.get("content", ""))[:4000]}
             for m in history[-12:]
@@ -297,7 +305,13 @@ class Assistant:
         if not history or history[-1]["role"] != "user":
             raise ValueError("A última mensagem precisa ser do usuário.")
 
-        system = {"role": "system", "content": SYSTEM_PROMPT + "\n\n" + build_context(self.s, panel)}
+        prompt = SYSTEM_PROMPT + "\n\n" + build_context(self.s, panel)
+        pessoa = pessoa or self.s.pessoa_tela
+        if self.brain is not None:
+            extra = await self.brain.context(history[-1]["content"], pessoa)
+            if extra:
+                prompt += "\n\n" + extra
+        system = {"role": "system", "content": prompt}
         sources: list[dict[str, str]] = []
 
         if image_b64:
@@ -313,6 +327,8 @@ class Assistant:
             tools = [SEARCH_TOOL, NEWS_TOOL]
             if self.home is not None and self.home.configured:
                 tools.append(HOME_TOOL)
+            if self.brain is not None:
+                tools += self.brain.tools()
             msg = await self._ollama_chat(self.s.chat_model, msgs, tools=tools)
             calls = msg.get("tool_calls") or []
             if not calls:
@@ -341,6 +357,8 @@ class Assistant:
                         valor = None
                     content = await self.home.command(str(args.get("dispositivo", "")),
                                                       str(args.get("acao", "listar")), valor)
+                elif self.brain is not None and name in self.brain.TOOL_NAMES:
+                    content = await self.brain.run_tool(name, args, pessoa)
                 else:
                     content = "Ferramenta desconhecida."
                 msgs.append({"role": "tool", "content": content, "tool_name": fn.get("name", "")})
