@@ -62,9 +62,9 @@ export function startWeatherBg() {
     const brand = range.getBoundingClientRect();
     const clock = document.getElementById("clock-time")?.getBoundingClientRect();
     if (!brand || !clock || !clock.width) return null;
-    const r = Math.max(14, Math.min(22, w * 0.018));
-    const gap = clock.left - brand.right;
-    if (gap < r * 2 + 24) return null;
+    const gap = clock.left - brand.right; // muda com a largura dos números do relógio
+    const r = Math.min(22, (gap - 16) / 2);
+    if (r < 14) return null;
     return { x: brand.right + gap / 2, y: Math.max(r + 6, clock.top + clock.height * 0.45), r };
   }
 

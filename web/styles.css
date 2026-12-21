@@ -1655,8 +1655,11 @@ html[data-theme="escuro"] :is(.mem-add input, .mem-add select, .mem-filter input
 .ms-bubble { pointer-events: none; }
 
 /* Tempo estreito (iPad 1024 com o quadro em 4 colunas): o dólar desce para baixo do tempo, sem cobrir a temperatura */
-.w-tempo { container-type: inline-size; }
+/* (o container fica num elemento de dentro: na section ele isolaria o contador 01, 02, 03 dos quadros) */
+.w-tempo-wrap { container-type: inline-size; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 @container (max-width: 380px) {
-  .w-tempo-grid { grid-template-columns: 1fr; grid-template-rows: auto auto; align-content: start; }
-  .w-fx { grid-auto-flow: column; justify-content: start; }
+  .w-tempo-grid { grid-template-columns: 1fr; grid-template-rows: auto auto; align-content: start; gap: 4px; }
+  .w-fx-item, .w-fx-item.small { display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: none; }
+  .w-fx-item::before { display: none; }
+  .w-fx-item .fx-name { font-size: .62rem; }
 }

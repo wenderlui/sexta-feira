@@ -1,5 +1,5 @@
 // Service worker: guarda a "casca" do app para abrir rápido; dados da API sempre da rede.
-const CACHE = "sexta-v37";
+const CACHE = "sexta-v38";
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/format.js", "/voice.js", "/listen.js", "/settings.js", "/painel.js", "/painel-format.js", "/widgets.js", "/layout.js", "/weather-anim.js", "/weather-bg.js", "/dia.js", "/rosto.js", "/mascote.js", "/theme.js", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
