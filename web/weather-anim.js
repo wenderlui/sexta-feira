@@ -43,3 +43,14 @@ export function weatherSvg(code, isDay = true) {
   }[k];
   return `<svg class="wx wx-${k}" viewBox="0 0 64 68" role="img" aria-hidden="true">${body}</svg>`;
 }
+
+/** Fase da lua: 0 = nova, 0,5 = cheia (lua nova de referência: 6/1/2000 18:14 UTC). */
+export function moonPhase(d = new Date()) {
+  const days = (d.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 86400000;
+  const p = (days / 29.530588853) % 1;
+  return p < 0 ? p + 1 : p;
+}
+/** Quanto da lua está aceso (0 a 1) e de que lado: crescente acende a direita. */
+export function moonLight(p) {
+  return { lit: (1 - Math.cos(2 * Math.PI * p)) / 2, waxing: p < 0.5 };
+}

@@ -3,7 +3,7 @@
 // Funciona em todos os temas, por cima do fundo do tema e por baixo dos quadros.
 // 30 quadros por segundo no máximo, pausa com a tela apagada, e fica parado com "reduzir movimento".
 // Liga/desliga: localStorage "sexta.wxbg" = "0" desliga.
-import { weatherKind } from "./weather-anim.js";
+import { weatherKind, moonPhase, moonLight } from "./weather-anim.js";
 
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -23,7 +23,7 @@ export function startWeatherBg() {
   document.body.prepend(canvas);
   const ctx = canvas.getContext("2d");
   let w = 0, h = 0, dpr = 1, kind = null, power = 0.6, wind = 0, parts = [], clouds = [], stars = [];
-  let flash = 0, frame = 0, last = 0, t = 0;
+  let flash = 0, frame = 0, last = 0, t = 0, isDay = true;
   const on = () => { try { return localStorage.getItem("sexta.wxbg") !== "0"; } catch { return true; } };
   const ink = () => (document.documentElement.dataset.theme === "claro" ? "40, 70, 110" : "220, 235, 255");
 
@@ -50,13 +50,40 @@ export function startWeatherBg() {
       const n = kind === "sol-nuvem" || kind === "lua-nuvem" ? 3 : 6;
       for (let i = 0; i < n; i++) clouds.push({ x: Math.random() * w, y: h * (0.04 + Math.random() * 0.3), s: 120 + Math.random() * 200, v: 0.08 + Math.random() * 0.15 });
     }
-    if (/lua/.test(kind)) for (let i = 0; i < Math.round(80 * area); i++) stars.push({ x: Math.random() * w, y: Math.random() * h * 0.7, r: Math.random() * 1.3 + 0.3, p: Math.random() * 6.28 });
+    if (/lua/.test(kind) || (!isDay && kind === "nuvem")) for (let i = 0; i < Math.round(80 * area); i++) stars.push({ x: Math.random() * w, y: Math.random() * h * 0.7, r: Math.random() * 1.3 + 0.3, p: Math.random() * 6.28 });
+  }
+
+  // Noite: céu escurecendo de cima para baixo e a lua na fase do dia (escondida atrás de nuvem fechada).
+  function drawNight() {
+    const light = document.documentElement.dataset.theme === "claro";
+    if (!light) {
+      const g = ctx.createLinearGradient(0, 0, 0, h * 0.75);
+      g.addColorStop(0, "rgba(6, 12, 38, 0.55)"); g.addColorStop(1, "rgba(6, 12, 38, 0)");
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h * 0.75);
+    }
+    if (!/lua|nuvem|neblina/.test(kind)) return; // chuva, neve e tempestade: sem lua
+    const veil = kind === "nuvem" || kind === "neblina" ? 0.3 : 1;
+    const x = w * 0.28, y = 56, r = Math.max(16, Math.min(24, w * 0.019)); // no vão entre o nome e o relógio
+    const glow = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 4);
+    glow.addColorStop(0, `rgba(255, 244, 205, ${(light ? 0.18 : 0.22) * veil})`); glow.addColorStop(1, "rgba(255, 244, 205, 0)");
+    ctx.fillStyle = glow; ctx.fillRect(x - r * 4, y - r * 4, r * 8, r * 8);
+    const { lit, waxing } = moonLight(moonPhase());
+    ctx.save();
+    ctx.globalAlpha = (light ? 0.5 : 0.85) * veil;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.clip();
+    ctx.fillStyle = light ? "#c9b77a" : "#fff3c4"; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    // sombra da fase: um círculo que desliza para o lado conforme a lua cresce
+    ctx.globalCompositeOperation = "destination-out";
+    const d = (2 * lit + 0.05) * r;
+    ctx.beginPath(); ctx.arc(x + (waxing ? -d : d), y - r * 0.15, r * 1.05, 0, 6.2832); ctx.fill();
+    ctx.restore();
   }
 
   function draw(dt) {
     ctx.clearRect(0, 0, w, h);
     if (!kind || !on()) return;
     const c = ink();
+    if (!isDay) drawNight();
     if (kind === "sol" || kind === "sol-nuvem") {  // brilho do sol no canto
       const g = ctx.createRadialGradient(w * 0.88, h * 0.05, 0, w * 0.88, h * 0.05, Math.max(w, h) * 0.55);
       g.addColorStop(0, `rgba(255, 214, 120, ${0.16 + 0.03 * Math.sin(t / 2)})`); g.addColorStop(1, "rgba(255, 214, 120, 0)");
@@ -116,9 +143,11 @@ export function startWeatherBg() {
     if (!data || data.code == null) return;
     const k = weatherKind(data.code, data.is_day !== false);
     wind = Number(data.wind_kmh) || 0;
+    const dayNow = data.is_day !== false;
+    if (dayNow !== isDay) { isDay = dayNow; kind = null; } // troca dia/noite: refaz estrelas
     const p = intensity(data.code);
     document.documentElement.dataset.wx = k;
-    window.sextaWeatherNow = { kind: k, temp: data.temperature, code: data.code, wind };
+    window.sextaWeatherNow = { kind: k, temp: data.temperature, code: data.code, wind, isDay: data.is_day !== false };
     window.dispatchEvent(new CustomEvent("sexta:wx", { detail: window.sextaWeatherNow }));
     if (k !== kind || p !== power) { kind = k; power = p; seed(); }
     if (reduceMotion) draw(1);

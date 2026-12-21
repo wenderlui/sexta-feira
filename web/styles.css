@@ -1615,3 +1615,41 @@ html[data-theme="claro"] .page-dots i { background: rgba(0,0,0,0.2); }
 .mem-add select { flex: 0 1 9rem; }
 html[data-theme="claro"] :is(.mem-add input, .mem-add select, .mem-filter input, .mem-item input, .w-shop-add input) { background: #fff; }
 html[data-theme="escuro"] :is(.mem-add input, .mem-add select, .mem-filter input, .mem-item input) { background: #2d2d2d; }
+
+/* Mascote da Sexta (desenho) */
+.w-face.is-mascot { border-radius: 12px; overflow: hidden; margin: 0 -4px; }
+.ms-svg { cursor: pointer; }
+.ms-wall { fill: #f1dfc4; transition: fill 1.5s; }
+.ms-stripe { fill: #e9d3b2; opacity: .55; }
+.ms-floor { fill: #b07a4c; }
+.ms-plank { stroke: #946238; stroke-width: 1.2; opacity: .6; }
+.ms-svg[data-phase="noite"] .ms-wall { fill: #4b4366; }
+.ms-svg[data-phase="noite"] .ms-stripe { fill: #554c74; }
+.ms-svg[data-phase="tarde"] .ms-wall { fill: #ecd0b0; }
+.ms-curtain { fill: #e07a68; opacity: .95; }
+.ms-hill2 { fill: #77b06a; } .ms-hill { fill: #5c9a4c; } .ms-pine { fill: #2f8048; }
+.ms-svg[data-snow="1"] .ms-hill2 { fill: #e6eef6; } .ms-svg[data-snow="1"] .ms-hill { fill: #f7fbff; }
+.ms-cap, .ms-roofsnow { display: none; fill: #fff; }
+.ms-svg[data-snow="1"] .ms-cap, .ms-svg[data-snow="1"] .ms-roofsnow { display: inline; }
+.ms-svg[data-phase="noite"] .ms-hill2 { fill: #2c4a3a; } .ms-svg[data-phase="noite"] .ms-hill { fill: #23402f; }
+.ms-svg[data-phase="noite"][data-snow="1"] .ms-hill2 { fill: #8d9bb8; } .ms-svg[data-phase="noite"][data-snow="1"] .ms-hill { fill: #a6b3cc; }
+.ms-svg[data-phase="noite"] .ms-pine { fill: #1d4a31; }
+.ms-cloud circle { fill: #fff; opacity: .92; }
+.ms-clouds[data-tone="chuva"] .ms-cloud circle { fill: #9aa6b4; }
+.ms-clouds[data-tone="noite"] .ms-cloud circle { fill: #57627e; opacity: .85; }
+.ms-drop { stroke: #cfe6ff; stroke-width: 1.2; stroke-linecap: round; opacity: .85; }
+.ms-flake { fill: #fff; }
+.ms-pane { fill: #bfe6ff; opacity: .08; pointer-events: all; }
+.ms-fog, .ms-flash { pointer-events: none; transition: opacity .3s; }
+.ms-shade { pointer-events: none; transition: opacity 1.5s; }
+.ms-lampglow { transition: opacity 1.5s; pointer-events: none; }
+.ms-tailtip { fill: rgb(var(--face-rgb)); filter: drop-shadow(0 0 3px rgba(var(--face-rgb), .9)); }
+.ms-gem { fill: rgb(var(--face-rgb)); stroke: #fff; stroke-width: .8; filter: drop-shadow(0 0 3px rgba(var(--face-rgb), .9)); }
+.ms-blush { opacity: .55; }
+.ms-bulb.b0 { fill: #ff5a5a; } .ms-bulb.b1 { fill: #ffd54f; } .ms-bulb.b2 { fill: #5ad1ff; } .ms-bulb.b3 { fill: #7dff8a; }
+.ms-bulb { filter: drop-shadow(0 0 2px currentColor); }
+.ms-wire { fill: none; stroke: #2e4a35; stroke-width: 1; }
+.ms-heart { fill: #ff6b8b; }
+.ms-z { fill: #fff; font: 700 9px var(--head, sans-serif); }
+.ms-bubble text { font: 700 11px var(--body, sans-serif); fill: #3a2420; }
+.ms-bubble { pointer-events: none; }

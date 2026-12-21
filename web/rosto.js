@@ -57,7 +57,7 @@ export function idleLine(wx, hour, nome = "Wender") {
   const cumpr = hour < 5 ? "Boa madrugada" : hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
   if (!wx || wx.temp == null) return `${cumpr}, ${nome}.`;
   const desc = { sol: "céu limpo", lua: "céu limpo", "sol-nuvem": "algumas nuvens", "lua-nuvem": "algumas nuvens",
-    nublado: "nublado", garoa: "garoa", chuva: "chuva", neve: "neve", neblina: "neblina", tempestade: "tempestade" }[wx.kind] || "";
+    nublado: "nublado", nuvem: "céu encoberto", garoa: "garoa", chuva: "chuva", neve: "neve", neblina: "neblina", tempestade: "tempestade" }[wx.kind] || "";
   const frio = wx.temp <= -5 ? " Agasalhe-se bem." : "";
   return `${cumpr}, ${nome}. ${Math.round(wx.temp)} °C${desc ? ` e ${desc}` : ""} lá fora.${frio}`;
 }
@@ -93,11 +93,9 @@ function mount(box) {
     el: q(".fc-el"), er: q(".fc-er"), bl: q(".fc-bl"), br: q(".fc-br"), mouth: q(".fc-mouth"), badge: q(".fc-badge") };
 }
 
-function start() {
-  const box = document.getElementById("w-face");
-  if (!box) return;
-  const say = document.getElementById("w-face-say");
-  const meta = document.getElementById("w-face-meta");
+function startHud(box, say, meta) {
+  const ac = new AbortController();
+  const sig = { signal: ac.signal };
   const parts = mount(box);
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const cur = faceTarget();
@@ -208,15 +206,42 @@ function start() {
     parts.badge.textContent = a.icon;
     meta.textContent = `● ${a.nome.toUpperCase()}`;
     line();
-  });
-  box.addEventListener("click", () => { if (alert) clearAlert(); else { blinkEnd = performance.now() + 130; line(); } });
-  window.addEventListener("sexta:wx", (e) => { wx = e.detail; setParticles(); line(); });
-  new MutationObserver(line).observe(document.body, { attributes: true, attributeFilter: ["data-state"] });
-  setInterval(line, 60000);
+  }, sig);
+  box.addEventListener("click", () => { if (alert) clearAlert(); else { blinkEnd = performance.now() + 130; line(); } }, sig);
+  window.addEventListener("sexta:wx", (e) => { wx = e.detail; setParticles(); line(); }, sig);
+  const mo = new MutationObserver(line);
+  mo.observe(document.body, { attributes: true, attributeFilter: ["data-state"] });
+  const iv = setInterval(line, 60000);
   setParticles(); line();
-  if (calm) { draw(performance.now()); setInterval(() => shown() && draw(performance.now()), 1000); return; }
-  frame = requestAnimationFrame(loop);
-  document.addEventListener("visibilitychange", () => { last = 0; });
+  let calmIv = 0;
+  if (calm) { draw(performance.now()); calmIv = setInterval(() => shown() && draw(performance.now()), 1000); }
+  else frame = requestAnimationFrame(loop);
+  document.addEventListener("visibilitychange", () => { last = 0; }, sig);
+  return () => { ac.abort(); mo.disconnect(); clearInterval(iv); clearInterval(calmIv); cancelAnimationFrame(frame); box.innerHTML = ""; if (meta) meta.textContent = ""; };
+}
+
+/** Mascote (desenho, padrão) ou rosto futurista: escolhido nas opções do widget, por aparelho. */
+function start() {
+  const box = document.getElementById("w-face");
+  if (!box) return;
+  const say = document.getElementById("w-face-say");
+  const meta = document.getElementById("w-face-meta");
+  let stop = null, current = "";
+  const style = () => (window.sextaLayout?.opt?.("sexta")?.estilo) || "mascote";
+  async function mount() {
+    const want = style();
+    if (want === current) return;
+    current = want;
+    stop?.();
+    if (want === "hud") { box.classList.remove("is-mascot"); stop = startHud(box, say, meta); return; }
+    try {
+      const m = await import("./mascote.js");
+      if (current !== "mascote") return;
+      stop = m.startMascot({ box, say, meta, ALERTS, idleLine });
+    } catch (e) { console.warn("Mascote não carregou:", e); current = "hud"; stop = startHud(box, say, meta); }
+  }
+  window.addEventListener("sexta:layout", (e) => { if (e.detail === "sexta" || e.detail === "all") mount(); });
+  mount();
 }
 
 if (typeof document !== "undefined") start();

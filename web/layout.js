@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 export const NAMES = { tempo: "Tempo · Dólar", carro: "Carro", news: "Notícias", cripto: "Carteira cripto", cams: "Câmeras",
-  sexta: "Sexta-feira (rosto)", dia: "Meu dia", encomendas: "Encomendas" };
+  sexta: "Sexta-feira", dia: "Meu dia", encomendas: "Encomendas" };
 // tamanhos numa grade de 12 colunas e linhas de meia tela: − e + mudam a largura, ↕ a altura
 export const WIDTHS = [3, 4, 5, 6, 8, 12];
 export const SIZES = [1, 2].flatMap((h) => WIDTHS.map((w) => [w, h]));
@@ -20,6 +20,7 @@ export const DEFAULT = {
       fonte: "sexta", tv_symbol: "BINANCE:POLUSDT", tv_interval: "60" },
     news: { fotos: true, qtd: 4, ocultas: [] },
     tempo: { dolar: true, foco: 0 },
+    sexta: { estilo: "mascote" },
   },
 };
 export const TV_SYMBOLS = [
@@ -240,7 +241,7 @@ function setup() {
     if (!el.querySelector(".w-edit")) el.prepend(toolbar(el.dataset.w));
     // atalho: o ⚙ de opções também fica no canto do widget, fora do modo de edição
     const h2 = el.querySelector("h2");
-    if (h2 && ["cripto", "news", "tempo"].includes(el.dataset.w) && !h2.querySelector(".w-optbtn")) {
+    if (h2 && ["cripto", "news", "tempo", "sexta"].includes(el.dataset.w) && !h2.querySelector(".w-optbtn")) {
       const b = Object.assign(document.createElement("button"), { type: "button", className: "w-optbtn", textContent: "⋯", title: "Opções" });
       b.setAttribute("aria-label", `Opções de ${NAMES[el.dataset.w]}`);
       b.addEventListener("click", (ev) => { ev.stopPropagation(); openOptions(el.dataset.w); });
@@ -400,6 +401,11 @@ function optionsHtml(id) {
         <button type="button" class="btn" id="city-find">BUSCAR</button></div>
       <ul class="city-res" id="city-res"></ul><p class="muted" id="city-msg"></p>`;
   }
+  if (id === "sexta") {
+    return `<p class="muted">Como a Sexta aparece neste aparelho.</p>
+      ${seg("estilo", o.estilo, [["mascote", "Mascote (desenho)"], ["hud", "Rosto futurista"]])}
+      <p class="muted">Toque no mascote para fazer carinho e na janela para ver o tempo.</p>`;
+  }
   return "";
 }
 async function api(path, opts = {}) {
@@ -473,6 +479,7 @@ export function openOptions(id) {
       else if (t.name === "qtd") o.qtd = Number(t.value);
       else if (t.name === "reg") o.ocultas = [...box.querySelectorAll("input[name=reg]")].filter((x) => !x.checked).map((x) => x.value);
     } else if (id === "tempo" && t.name === "dolar") o.dolar = t.checked;
+    else if (id === "sexta" && t.name === "estilo") o.estilo = t.value;
     else return;
     changed(id);
   };
