@@ -28,18 +28,38 @@
   </div>
 
   <header class="topbar">
-    <div class="brand">
-      <span class="brand-name">SEXTA-FEIRA</span>
-      <span class="brand-sub" id="greeting">assistente pessoal</span>
+    <div class="hdr-left">
+      <div class="brand">
+        <span class="brand-name">SEXTA-FEIRA</span>
+        <span class="brand-sub" id="greeting">assistente pessoal</span>
+      </div>
+      <div class="hdr-wx sem-dados" id="hdr-wx" role="group" aria-label="Tempo agora">
+        <canvas id="hdr-sky" aria-hidden="true"></canvas>
+        <div class="hdr-wx-data">
+          <b id="hdr-temp">--°</b>
+          <span id="hdr-desc"></span>
+          <small id="hdr-extra"></small>
+        </div>
+        <span class="hdr-alert" id="hdr-alert" hidden></span>
+      </div>
     </div>
-    <div class="clock">
-      <span id="clock-time">--:--<small>--</small></span>
-      <span id="clock-date"></span>
+    <div class="hdr-mid">
+      <div class="clock">
+        <span id="clock-time">--:--<small>--</small></span>
+        <span id="clock-date"></span>
+      </div>
+      <div class="hdr-fx" id="hdr-fx" aria-label="Dólar em reais">
+        <small>DÓLAR</small>
+        <b>R$ <span id="hdr-usd">--</span></b>
+        <span id="hdr-usd-chg"></span>
+      </div>
     </div>
     <div class="chips">
-      <span class="chip" id="chip-link"><i></i>LINK</span>
-      <span class="chip" id="chip-ai"><i></i>IA</span>
-      <span class="chip" id="chip-voice"><i></i>VOZ</span>
+      <div class="chip-row">
+        <span class="chip" id="chip-link" title="Ligação com o PC"><i></i>LINK</span>
+        <span class="chip" id="chip-ai" title="IA local"><i></i>IA</span>
+        <span class="chip" id="chip-voice" title="Voz"><i></i>VOZ</span>
+      </div>
       <span class="status" id="status" role="status"></span>
       <nav class="qbar" aria-label="Comandos">
         <div class="pager" aria-label="Telas">
@@ -422,6 +442,7 @@
   <script type="module" src="layout.js"></script>
   <script type="module" src="widgets.js"></script>
   <script type="module" src="weather-bg.js"></script>
+  <script type="module" src="hdr-wx.js"></script>
   <script type="module" src="dia.js"></script>
   <script type="module" src="rosto.js"></script>
 </body>

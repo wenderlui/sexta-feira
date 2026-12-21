@@ -3,7 +3,7 @@
 // Funciona em todos os temas, por cima do fundo do tema e por baixo dos quadros.
 // 30 quadros por segundo no máximo, pausa com a tela apagada, e fica parado com "reduzir movimento".
 // Liga/desliga: localStorage "sexta.wxbg" = "0" desliga.
-import { weatherKind, moonPhase, moonLight } from "./weather-anim.js";
+import { weatherKind } from "./weather-anim.js";
 
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -53,22 +53,7 @@ export function startWeatherBg() {
     if (/lua/.test(kind) || (!isDay && kind === "nuvem")) for (let i = 0; i < Math.round(80 * area); i++) stars.push({ x: Math.random() * w, y: Math.random() * h * 0.7, r: Math.random() * 1.3 + 0.3, p: Math.random() * 6.28 });
   }
 
-  // Lua no vão vazio entre o nome e o relógio; se a tela for estreita e não couber, fica sem lua.
-  function moonSpot() {
-    const name = document.querySelector(".brand-name");
-    if (!name) return null;
-    const range = document.createRange(); // largura do texto, não da coluna inteira
-    range.selectNodeContents(name);
-    const brand = range.getBoundingClientRect();
-    const clock = document.getElementById("clock-time")?.getBoundingClientRect();
-    if (!brand || !clock || !clock.width) return null;
-    const gap = clock.left - brand.right; // muda com a largura dos números do relógio
-    const r = Math.min(22, (gap - 16) / 2);
-    if (r < 11) return null; // telas de 1024: com 00:00 o vão fica ~42 px (r = 13)
-    return { x: brand.right + gap / 2, y: Math.max(r + 6, clock.top + clock.height * 0.45), r };
-  }
-
-  // Noite: céu escurecendo de cima para baixo e a lua na fase do dia (escondida atrás de nuvem fechada).
+  // Noite: céu escurecendo de cima para baixo (a lua agora fica no céuzinho do topo, em hdr-wx.js).
   function drawNight() {
     const light = document.documentElement.dataset.theme === "claro";
     if (!light) {
@@ -76,24 +61,6 @@ export function startWeatherBg() {
       g.addColorStop(0, "rgba(6, 12, 38, 0.55)"); g.addColorStop(1, "rgba(6, 12, 38, 0)");
       ctx.fillStyle = g; ctx.fillRect(0, 0, w, h * 0.75);
     }
-    if (!/lua|nuvem|neblina/.test(kind)) return; // chuva, neve e tempestade: sem lua
-    const veil = kind === "nuvem" || kind === "neblina" ? 0.3 : 1;
-    const spot = moonSpot();
-    if (!spot) return;
-    const { x, y, r } = spot;
-    const glow = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 4);
-    glow.addColorStop(0, `rgba(255, 244, 205, ${(light ? 0.18 : 0.22) * veil})`); glow.addColorStop(1, "rgba(255, 244, 205, 0)");
-    ctx.fillStyle = glow; ctx.fillRect(x - r * 4, y - r * 4, r * 8, r * 8);
-    const { lit, waxing } = moonLight(moonPhase());
-    ctx.save();
-    ctx.globalAlpha = (light ? 0.5 : 0.85) * veil;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.clip();
-    ctx.fillStyle = light ? "#c9b77a" : "#fff3c4"; ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    // sombra da fase: um círculo que desliza para o lado conforme a lua cresce
-    ctx.globalCompositeOperation = "destination-out";
-    const d = (2 * lit + 0.05) * r;
-    ctx.beginPath(); ctx.arc(x + (waxing ? -d : d), y - r * 0.15, r * 1.05, 0, 6.2832); ctx.fill();
-    ctx.restore();
   }
 
   function draw(dt) {

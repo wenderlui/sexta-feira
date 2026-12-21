@@ -4,43 +4,14 @@
 // Ela reage à voz (orelhas em pé ouvindo, olha para cima pensando, boca mexendo ao falar), aos avisos
 // importantes (pula com o ícone do aviso) e ao toque (carinho com coraçõezinhos). De madrugada dorme.
 
-import { moonPhase, moonLight } from "./weather-anim.js";
+import { moonPhase, moonLight, isChristmas, skyPhase, skyColors } from "./weather-anim.js";
+export { isChristmas, skyPhase, skyColors };
 
 const NS = "http://www.w3.org/2000/svg";
 const ALERT_SECONDS = 20;
 const BADGE_SECONDS = 15 * 60;
 
 // ------------------------------------------------------------------ partes puras (testadas)
-export function isChristmas(d = new Date()) {
-  const m = d.getMonth() + 1, day = d.getDate();
-  return m === 12 || (m === 1 && day <= 6);
-}
-
-/** manha | dia | tarde | noite. De noite vale o is_day do Open-Meteo; senão, a hora. */
-export function skyPhase(hour, isDay = true) {
-  if (!isDay || hour < 5 || hour >= 21) return "noite";
-  if (hour < 9) return "manha";
-  if (hour >= 15) return "tarde";
-  return "dia";
-}
-
-const SKY = {
-  manha: ["#8fc9f0", "#ffd9b0"], dia: ["#4fa9ec", "#bfe5ff"], tarde: ["#5f6fc7", "#ffad73"], noite: ["#0a1433", "#25386c"],
-};
-const SKY_GRAY = { manha: ["#9aa9b8", "#d6d0c8"], dia: ["#8b9eb0", "#c9d3dc"], tarde: ["#6d7590", "#c9a58c"], noite: ["#121826", "#2a3245"] };
-
-export function skyColors(phase, kind = "") {
-  const gray = /nuvem$|^nuvem|chuva|garoa|tempestade|neve|neblina/.test(kind) && !/^(sol|lua)-nuvem$/.test(kind);
-  const c = (gray ? SKY_GRAY : SKY)[phase] || SKY.dia;
-  return kind === "tempestade" ? c.map((x) => shade(x, -0.25)) : c;
-}
-
-function shade(hex, k) {
-  const n = parseInt(hex.slice(1), 16);
-  const f = (v) => Math.max(0, Math.min(255, Math.round(v + (k < 0 ? v * k : (255 - v) * k))));
-  return `#${[(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => f(v).toString(16).padStart(2, "0")).join("")}`;
-}
-
 /** O que o mascote está fazendo agora. */
 export function mascotMood({ state = "idle", hour = 12, alert = null, petUntil = 0, wakeUntil = 0, now = 0, t = 0, wx = null } = {}) {
   const m = { pose: "sit", eyes: "open", ear: 0, earWiggle: 0, tilt: 0, headY: 0, tail: 0.45, tailSpeed: 1.6, mouth: 0,

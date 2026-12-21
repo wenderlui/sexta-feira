@@ -290,7 +290,7 @@ body[data-state="speaking"] .glow { animation: breathe 0.45s ease-in-out infinit
 
 .rotate-hint { display: none; }
 @media (orientation: portrait) and (min-width: 700px) and (max-width: 1100px) {
-  .rotate-hint {
+  .rotate-hint.legado {
     display: block; text-align: center; padding: 8px; margin: 0 0 12px;
     border: 1px dashed var(--line); border-radius: 8px; color: var(--muted);
   }
@@ -483,8 +483,8 @@ body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 /* ---------- Celular em pé ---------- */
 @media (max-width: 700px) {
   body { padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
-  .topbar { grid-template-columns: 1fr auto; grid-template-areas: "brand chips" "clock clock"; gap: 4px 12px; }
-  .brand { grid-area: brand; } .clock { grid-area: clock; padding: 2px 0 6px; } .chips { grid-area: chips; }
+  .topbar { grid-template-columns: 1fr auto; grid-template-areas: "left chips" "mid mid"; gap: 4px 12px; }
+  .hdr-left { grid-area: left; } .hdr-mid { grid-area: mid; } .clock { padding: 2px 0 6px; } .chips { grid-area: chips; }
   .brand-name { letter-spacing: 0.14em; font-size: 0.95rem; white-space: nowrap; }
   .brand-sub { font-size: 0.8rem; }
   .chips { gap: 6px; }
@@ -1230,7 +1230,7 @@ html[data-theme="claro"] .hf-bar { background: rgba(15, 40, 70, 0.1); }
 .w-car-cmds button span::first-letter { text-transform: uppercase; }
 /* Celular em pé: os botões ficam numa faixa própria e quebram de linha em vez de passar da tela */
 @media (max-width: 700px) {
-  .topbar { grid-template-columns: minmax(0, 1fr); grid-template-areas: "brand" "chips" "clock"; }
+  .topbar { grid-template-columns: minmax(0, 1fr); grid-template-areas: "left" "chips" "mid"; }
   .topbar .chips { min-width: 0; justify-content: center; }
   .qbar { flex-wrap: wrap; justify-content: center; }
 }
@@ -1663,3 +1663,99 @@ html[data-theme="escuro"] :is(.mem-add input, .mem-add select, .mem-filter input
   .w-fx-item::before { display: none; }
   .w-fx-item .fx-name { font-size: .62rem; }
 }
+
+/* ---------- Topo: tempo ao lado do nome, dólar ao lado do relógio ---------- */
+@media (min-width: 701px) { .topbar { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); } }
+.hdr-left { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.brand { flex: none; }
+.brand-name { white-space: nowrap; }
+.brand-sub { white-space: nowrap; }
+.hdr-wx { position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; padding-left: 16px; border-left: 1px solid var(--line); }
+#hdr-sky { flex: none; width: 104px; height: 58px; border-radius: 12px; display: block;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12), 0 4px 14px rgba(0,0,0,0.35); }
+.hdr-wx-data { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 8px; align-items: baseline; min-width: 0; }
+#hdr-temp { grid-row: 1 / 3; font-family: var(--head); font-size: 2.1rem; line-height: 1; color: var(--text); font-weight: 700; align-self: center; }
+#hdr-desc { font-size: 0.92rem; color: var(--text); text-transform: lowercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#hdr-desc::first-letter { text-transform: uppercase; }
+#hdr-extra { font-size: 0.74rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hdr-alert { position: absolute; left: 16px; top: calc(100% + 4px); z-index: 3; max-width: 340px; padding: 3px 9px; border-radius: 999px;
+  font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: rgba(255, 170, 40, 0.16); border: 1px solid rgba(255, 170, 40, 0.5); color: var(--amber); }
+.hdr-wx.sem-dados #hdr-sky { opacity: 0.4; }
+.hdr-mid { display: flex; align-items: center; gap: 4px; }
+.hdr-fx { display: grid; justify-items: start; gap: 1px; padding-left: 14px; border-left: 1px solid var(--line); line-height: 1.1; }
+.hdr-fx small { font-size: 0.62rem; letter-spacing: 0.2em; color: var(--muted); }
+.hdr-fx b { font-family: var(--head); font-size: 1.2rem; color: var(--text); white-space: nowrap; }
+#hdr-usd-chg { font-size: 0.72rem; color: var(--muted); }
+#hdr-usd-chg.up { color: var(--up); } #hdr-usd-chg.down { color: var(--down); }
+#clock-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* telas médias (1024–1400): tudo mais compacto para caber numa linha */
+@media (max-width: 1400px) {
+  .hdr-left { gap: 12px; } .hdr-wx { padding-left: 12px; gap: 8px; }
+  #hdr-sky { width: 84px; height: 50px; }
+  #hdr-temp { font-size: 1.7rem; }
+  .brand-name { letter-spacing: 0.2em; }
+  .chip { padding-inline: 8px; }
+}
+@media (max-width: 1200px) and (min-width: 701px) {
+  .topbar { gap: 10px; }
+  .brand-name { font-size: 1rem; letter-spacing: 0.14em; }
+  .brand-sub { font-size: 0.78rem; }
+  #hdr-extra { display: none; }
+  #hdr-sky { width: 64px; height: 44px; }
+  #hdr-temp { font-size: 1.45rem; }
+  #hdr-desc { font-size: 0.8rem; max-width: 110px; }
+  #clock-time { font-size: clamp(2.2rem, 4.6vw, 3rem); }
+  .clock { padding: 2px 10px; }
+  .hdr-fx { padding-left: 10px; } .hdr-fx b { font-size: 1rem; }
+  .chips { gap: 5px; }
+  .chip { font-size: 0; gap: 0; padding: 7px; } /* só a bolinha de status */
+  .chip.standby::after { display: none; }
+}
+/* tablet em pé (700–1100): nome+tempo | botões em cima, relógio+dólar embaixo */
+@media (orientation: portrait) and (min-width: 701px) {
+  .topbar { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "left chips" "mid mid"; row-gap: 6px; }
+  .hdr-left { grid-area: left; } .hdr-mid { grid-area: mid; justify-content: center; } .chips { grid-area: chips; }
+  #hdr-extra { display: block; }
+}
+@media (max-width: 700px) {
+  .hdr-left { gap: 10px; } .hdr-wx { padding-left: 10px; }
+  #hdr-sky { width: 58px; height: 40px; }
+  #hdr-temp { font-size: 1.35rem; }
+  #hdr-extra { display: none; }
+  .hdr-mid { justify-content: center; }
+  .hdr-fx b { font-size: 1rem; }
+  #clock-time { font-size: clamp(2.4rem, 13vw, 3.4rem); }
+}
+html[data-theme="claro"] #hdr-temp, html[data-theme="claro"] .hdr-fx b { text-shadow: none; }
+/* tela deitada até 1200 (iPad, notebook pequeno): lados do tamanho do conteúdo, relógio no meio do que sobra */
+@media (orientation: landscape) and (min-width: 701px) and (max-width: 1200px) {
+  .topbar { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .hdr-mid { justify-content: center; min-width: 0; }
+  .qbar { gap: 3px; }
+  #clock-time { font-size: 2.5rem; }
+  #clock-date { font-size: 0.7rem; letter-spacing: 0.06em; white-space: nowrap; }
+  .qbar .pager { margin-right: 2px; }
+  .qbar .qb { width: 34px; height: 34px; }
+  .qbar .qb svg { width: 16px; height: 16px; }
+}
+@media (orientation: landscape) and (min-width: 701px) and (max-width: 1100px) {
+  #hdr-desc { display: none; }
+  .hdr-wx-data { grid-template-columns: auto; }
+  #clock-time { font-size: 2.1rem; }
+  #clock-date { font-size: 0.68rem; letter-spacing: 0.06em; white-space: nowrap; }
+  .clock { padding: 2px 6px; }
+  .brand-name { font-size: 0.92rem; letter-spacing: 0.1em; }
+  .hdr-left { gap: 10px; } .hdr-wx { padding-left: 10px; }
+  #hdr-sky { width: 58px; height: 42px; }
+  #btn-fullscreen { display: none; } /* no iPad o app já abre em tela cheia */
+}
+/* botões do topo: chips numa linha, botões embaixo, aviso por último; a coluna tem a largura dos botões */
+.chip-row { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+@media (min-width: 701px) {
+  .chips { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-wrap: nowrap; }
+  .chips .qbar { width: auto; flex-wrap: nowrap; }
+  .chips .status { width: auto; max-width: 34ch; min-height: 0; }
+  .chips .status:empty { display: none; }
+}
+@media (max-width: 700px) { .chip-row { justify-content: center; width: 100%; } }
