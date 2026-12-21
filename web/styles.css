@@ -1753,3 +1753,15 @@ html[data-theme="claro"] #hdr-temp, html[data-theme="claro"] .hdr-fx b { text-sh
   #hdr-desc, #hdr-extra { display: none; }
   .hdr-wx-data { grid-template-columns: auto; }
 }
+/* Meu dia largo: Agenda, Lembretes e Compras lado a lado */
+[data-w="dia"] { container-type: inline-size; }
+@container (min-width: 520px) {
+  #w-dia { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 18px; }
+  #w-dia > :not(.dia-sec) { grid-column: 1 / -1; }
+}
+/* carro em quadro baixo: botões só com ícone, estado e tanque numa linha */
+@container (max-height: 250px) {
+  .w-car-cmds button span { display: none; }
+  .w-car-cmds button { min-height: 34px; }
+  .w-car-state { flex-wrap: nowrap; white-space: nowrap; }
+}
