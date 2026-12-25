@@ -102,34 +102,128 @@ def clean(rows: list[dict]) -> list[dict]:
     return out
 
 
-def _walk(seq: list[dict]):
-    """Percorre as leituras com zona morta: devolve (queda_total_pct, abastecimentos [(linha_antes, linha_depois)])."""
+GAP_PCT = 3.0       # recibo mostra que entrou mais do que o nível subiu: a diferença foi gasta sem o carro avisar
+
+
+class RefuelLog:
+    """Abastecimentos informados por recibo, foto da bomba ou mensagem: {t, gal, total, preco, estimado, em}."""
+
+    def __init__(self, path: Path | None = None):
+        self.path = path or DATA_DIR / "abastecimentos.json"
+        self._lock = threading.Lock()
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            self.rows = [r for r in data if isinstance(r, dict) and {"t", "gal", "total", "preco"} <= set(r)]
+        except (OSError, ValueError, TypeError):
+            self.rows = []
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(self.path)
+
+    def add(self, row: dict, now: datetime) -> bool:
+        """Guarda. O mesmo abastecimento mandado de novo em até 3 h (foto e depois a correção) troca o anterior."""
+        with self._lock:
+            trocou = False
+            if self.rows:
+                u = self.rows[-1]
+                perto = abs(datetime.fromisoformat(u["t"]) - datetime.fromisoformat(row["t"])) < timedelta(hours=6)
+                if perto and now - datetime.fromisoformat(u["em"]) < timedelta(hours=3):
+                    self.rows.pop()
+                    trocou = True
+            self.rows.append({**row, "em": now.isoformat(timespec="seconds")})
+            self._save()
+        return trocou
+
+    def pop(self) -> dict | None:
+        with self._lock:
+            r = self.rows.pop() if self.rows else None
+            if r:
+                self._save()
+        return r
+
+
+def price_at(recibos, end: datetime, default: float) -> float:
+    """Preço do galão num dia: o do último recibo até ali; sem recibo, o preço médio do .env."""
+    antes = [r for r in recibos if not r.get("estimado") and datetime.fromisoformat(r["t"]) < end]
+    return max(antes, key=lambda r: datetime.fromisoformat(r["t"]))["preco"] if antes else default
+
+
+def _walk(seq: list[dict], recibos=(), tank_l: float = 0):
+    """Junta as leituras do carro com os recibos. Devolve (quedas, abastecimentos [(antes, depois, recibo ou None)])."""
+    drops, events = _pass(seq, {}, [])
+    if not recibos or not tank_l or not seq:
+        return drops, events
+    w = lambda r: datetime.fromisoformat(r["t"].replace("Z", "+00:00"))
+    pct = lambda r: r["gal"] * L_PER_GAL / tank_l * 100
+    casados, soltos, usados = {}, [], set()
+    for r in recibos:
+        t = w(r)
+        # a leitura do carro pode chegar antes ou depois da mensagem com o recibo
+        perto = [(abs((w(b) - t).total_seconds()), id(b)) for a, b, _ in events
+                 if id(b) not in usados and w(a) - timedelta(hours=1) <= t <= w(b) + timedelta(hours=12)]
+        if perto:
+            i = min(perto)[1]
+            usados.add(i)
+            casados[i] = (r, pct(r))
+        else:
+            soltos.append((t, r, pct(r)))
+    return _pass(seq, casados, sorted(soltos, key=lambda x: x[0]))
+
+
+def _pass(seq: list[dict], casados: dict, soltos: list):
+    """Percorre as leituras com zona morta: devolve (quedas [(linha, pct)], abastecimentos).
+
+    A conta é "valor anterior menos o atual". Ao abastecer, fecha o gasto até a última leitura antes da
+    bomba e recomeça do nível novo, então encher o tanque no meio do dia não esconde o que já foi gasto.
+    """
     if not seq:
-        return 0.0, []
+        return [], []
     level = seq[0]["fuel"]
-    drop, refuels = 0.0, []
+    drops, refuels = [], []
     prev = seq[0]
+    w = lambda r: datetime.fromisoformat(r["t"].replace("Z", "+00:00"))
     for r in seq[1:]:
         f = r["fuel"]
+        for t, rec, p in soltos:  # recibo que o sensor não mostrou como subida (pouco combustível)
+            if w(prev) < t <= w(r):
+                level = min(100.0, level + p)
+                refuels.append((prev, r, rec))
         if f - level >= REFUEL_PCT or f - prev["fuel"] >= REFUEL_PCT:
-            refuels.append((prev, r))
+            if level > prev["fuel"]:  # o restinho que ainda estava na zona morta
+                drops.append((prev, level - prev["fuel"]))
+            rec, p = casados.get(id(r), (None, 0))
+            # Tanque cheio não serve: o ponteiro para em 100% e a conta sairia errada.
+            if rec and f < 97 and prev["fuel"] + p - f >= GAP_PCT:
+                drops.append((r, prev["fuel"] + p - f))
+            refuels.append((prev, r, rec))
             level = f
         elif level - f > DEADBAND_PCT:
-            drop += level - f
+            drops.append((r, level - f))
             level = f
         prev = r
-    return drop, refuels
+    return drops, refuels
 
 
-def day_usage(rows: list[dict], day: datetime, tz: ZoneInfo, tank_l: float, price_gal: float) -> dict[str, Any]:
-    """Consumo num dia (00:00–24:00 local): soma das quedas do tanque e km rodados."""
+def day_usage(rows: list[dict], day: datetime, tz: ZoneInfo, tank_l: float, price_gal: float, recibos=()) -> dict[str, Any]:
+    """Consumo num dia (00:00–24:00 local): soma das quedas do tanque e km rodados.
+
+    Percorre o histórico todo e conta só as quedas do dia: assim o nível não recomeça à meia-noite
+    (uma oscilação do sensor na virada não vira gasto, e nada se perde entre um dia e outro).
+    """
     start = datetime(day.year, day.month, day.day, tzinfo=tz)
     end = start + timedelta(days=1)
     ordered = clean(sorted(rows, key=lambda r: _when(r, tz)))
     before = [r for r in ordered if _when(r, tz) < start]
     inside = [r for r in ordered if start <= _when(r, tz) < end]
     seq = before[-1:] + inside
-    drop, _ = _walk(seq)
+    price_gal = price_at(recibos, end, price_gal)
+    drops, fills = _walk(ordered, recibos, tank_l)
+    drop = sum(pct for r, pct in drops if start <= _when(r, tz) < end)
+    fills = [_fill(*x, tank_l, price_gal) for x in fills]
+    fills = [x for x in fills if start <= datetime.fromisoformat(x["quando"].replace("Z", "+00:00")) < end]
     kms = [r["km"] for r in seq if r.get("km") is not None]
     km = max(0.0, kms[-1] - kms[0]) if len(kms) >= 2 else 0.0
     liters = drop / 100 * tank_l
@@ -138,28 +232,51 @@ def day_usage(rows: list[dict], day: datetime, tz: ZoneInfo, tank_l: float, pric
         "dia": start.date().isoformat(), "leituras": len(inside), "tem_base": bool(before),
         "pct": round(drop, 1), "litros": round(liters, 1), "galoes": round(gal, 2),
         "custo_usd": round(gal * price_gal, 2), "km": round(km),
+        "inicio_pct": seq[0]["fuel"] if seq else None, "fim_pct": seq[-1]["fuel"] if seq else None,
+        "abasteceu_galoes": round(sum(x["galoes"] for x in fills), 2),
+        "abasteceu_usd": round(sum(x["usd"] for x in fills), 2), "preco_galao_usd": price_gal,
         "km_por_litro": round(km / liters, 1) if liters >= 0.5 and km else None,
         "mpg": round((km / 1.609) / gal, 1) if gal >= 0.15 and km else None,
     }
 
 
-def refuels(rows: list[dict], tz: ZoneInfo, tank_l: float, last: int = 5) -> list[dict]:
-    """Últimos abastecimentos: quando, de quanto para quanto, litros e galões colocados."""
+def _fill(a: dict, b: dict, rec: dict | None, tank_l: float, price: float) -> dict:
+    """Um abastecimento: com recibo, os valores de verdade; sem, a estimativa pela subida do nível."""
+    gal = rec["gal"] if rec else (b["fuel"] - a["fuel"]) / 100 * tank_l / L_PER_GAL
+    return {"quando": rec["t"] if rec else b["t"], "de_pct": a["fuel"], "para_pct": b["fuel"],
+            "litros": round(gal * L_PER_GAL, 1), "galoes": round(gal, 2),
+            "usd": round(rec["total"] if rec else gal * price, 2), "recibo": bool(rec)}
+
+
+def refuels(rows: list[dict], tz: ZoneInfo, tank_l: float, last: int = 5, price_gal: float = 0, recibos=()) -> list[dict]:
+    """Últimos abastecimentos: quando, de quanto para quanto, litros, galões e dólares."""
     ordered = clean(sorted(rows, key=lambda r: _when(r, tz)))
-    _, ev = _walk(ordered)
-    out = []
-    for a, b in ev[-last:]:
-        liters = (b["fuel"] - a["fuel"]) / 100 * tank_l
-        out.append({"quando": b["t"], "de_pct": a["fuel"], "para_pct": b["fuel"],
-                    "litros": round(liters, 1), "galoes": round(liters / L_PER_GAL, 2)})
-    return out
+    _, ev = _walk(ordered, recibos, tank_l)
+    return [_fill(a, b, rec, tank_l, price_at(recibos, _when(b, tz), price_gal)) for a, b, rec in ev[-last:]]
 
 
-def weekly(rows: list[dict], tz: ZoneInfo, tank_l: float, price_gal: float, now: datetime, days: int = 7) -> dict:
+def week_summary(rows: list[dict], tz_name: str, tank_l: float, price_gal: float, recibos=(), now: datetime | None = None) -> dict:
+    """Os 7 dias completos até ontem, com o total e a comparação com os 7 anteriores (se houver dados de todos)."""
+    tz = ZoneInfo(tz_name)
+    now = (now or datetime.now(tz)).astimezone(tz)
+    noon = now.replace(hour=12, minute=0, second=0, microsecond=0)
+    dias = [day_usage(rows, noon - timedelta(days=k), tz, tank_l, price_gal, recibos) for k in range(14, 0, -1)]
+    antes, dias = dias[:7], dias[7:]
+    soma = lambda ds, k: round(sum(d[k] for d in ds), 2)
+    com = [d for d in dias if d["leituras"]]
+    return {"de": dias[0]["dia"], "ate": dias[-1]["dia"], "dias": dias, "dias_com_leitura": len(com),
+            "galoes": soma(dias, "galoes"), "custo_usd": soma(dias, "custo_usd"),
+            "abasteceu_galoes": soma(dias, "abasteceu_galoes"), "abasteceu_usd": soma(dias, "abasteceu_usd"),
+            "maior": max(com, key=lambda d: d["custo_usd"]) if com else None,
+            "anterior_usd": soma(antes, "custo_usd") if all(d["leituras"] for d in antes) else None}
+
+
+def weekly(rows: list[dict], tz: ZoneInfo, tank_l: float, price_gal: float, now: datetime, days: int = 7,
+           recibos=()) -> dict:
     """Média móvel dos últimos dias completos (só conta dias que têm leitura)."""
     used = []
     for k in range(1, days + 1):
-        d = day_usage(rows, now - timedelta(days=k), tz, tank_l, price_gal)
+        d = day_usage(rows, now - timedelta(days=k), tz, tank_l, price_gal, recibos)
         if d["leituras"] or d["tem_base"]:
             used.append(d)
     if not used:
@@ -189,18 +306,19 @@ def forecast(level_pct: float | None, liters_day: float | None, tank_l: float, r
     return {"dias": round(days, 1), "quando": quando, "texto": texto}
 
 
-def summary(rows: list[dict], tz_name: str, tank_l: float, price_gal: float, now: datetime | None = None) -> dict:
+def summary(rows: list[dict], tz_name: str, tank_l: float, price_gal: float, now: datetime | None = None,
+            recibos=()) -> dict:
     tz = ZoneInfo(tz_name)
     now = (now or datetime.now(tz)).astimezone(tz)
-    week = weekly(rows, tz, tank_l, price_gal, now)
+    week = weekly(rows, tz, tank_l, price_gal, now, recibos=recibos)
     ordered = clean(sorted(rows, key=lambda r: _when(r, tz)))
     level = ordered[-1]["fuel"] if ordered else None
     return {
-        "ontem": day_usage(rows, now - timedelta(days=1), tz, tank_l, price_gal),
-        "hoje": day_usage(rows, now, tz, tank_l, price_gal),
+        "ontem": day_usage(rows, now - timedelta(days=1), tz, tank_l, price_gal, recibos),
+        "hoje": day_usage(rows, now, tz, tank_l, price_gal, recibos),
         "media_7d": week,
-        "abastecimentos": refuels(rows, tz, tank_l),
+        "abastecimentos": refuels(rows, tz, tank_l, price_gal=price_gal, recibos=recibos),
         "previsao": forecast(level, week["litros_dia"], tank_l),
-        "tanque_l": tank_l, "preco_galao_usd": price_gal,
+        "tanque_l": tank_l, "preco_galao_usd": price_at(recibos, now, price_gal),
         "desde": rows[0]["t"] if rows else None,
     }

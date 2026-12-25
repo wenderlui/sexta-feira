@@ -359,7 +359,7 @@ function agRow(l) {
 }
 
 // ---------- Memória ----------
-const TIPO_NOME = { fato: "Fato", preferencia: "Gosto", pessoa: "Pessoa", rotina: "Rotina", objetivo: "Objetivo", evento: "Acontecimento", casa: "Casa" };
+const TIPO_NOME = { fato: "Fato", preferencia: "Gosto", pessoa: "Pessoa", rotina: "Rotina", objetivo: "Objetivo", evento: "Acontecimento", casa: "Casa", regra: "Regra" };
 let memTimer = 0;
 async function loadMemoria() {
   const q = $("mem-q").value.trim(), off = $("mem-off").checked;

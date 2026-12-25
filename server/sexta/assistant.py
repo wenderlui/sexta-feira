@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from datetime import datetime
 from typing import Any
@@ -11,8 +12,12 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from . import esperto
 from .config import Settings
 from .research import Research
+
+log = logging.getLogger("sexta")
+COMANDO = "[resposta do bot] "  # marca, no histórico, o que veio de um comando (dado real, não da IA)
 
 SYSTEM_PROMPT = """Você é a Sexta-feira, a assistente pessoal de IA do Wender.
 Fale sempre em português do Brasil, de forma natural, curta e direta, como numa conversa falada:
@@ -33,6 +38,31 @@ use controlar_casa (se existir) e confirme em poucas palavras o que fez.
 Você tem memória de longo prazo: quando pedirem para lembrar ou esquecer algo, use lembrar ou esquecer.
 Para lembretes ("me lembra..."), lista de compras, agenda e encomendas, use as ferramentas com esses nomes
 e responda com o que elas devolverem."""
+
+# Conversa por escrito no WhatsApp: vale por cima do que é só para a voz do iPad.
+WHATSAPP_PROMPT = """Esta conversa é por escrito, no WhatsApp: use algarismos (US$ 16.63, 4.89 galões), não por extenso.
+Responda exatamente o que foi perguntado, levando em conta o que já foi dito na conversa. Uma pergunta curta
+("em dólares?", "e ontem?", "como fez a conta?") continua o assunto anterior.
+Combustível é sempre em galões e dólares. Fale com a pessoa: "você gastou", nunca "gastei".
+Números: use só os que estão nos dados, nas mensagens ou no resultado de uma ferramenta. Toda conta você faz com a
+ferramenta calculadora. Se o dado não existe, diga que não tem esse dado; nunca estime nem complete.
+Se perguntarem como chegou num valor, mostre a conta com os números dos dados. Se um valor que você disse antes não
+bate com os dados, admita o erro e dê o certo.
+Se a pessoa corrigir você e ensinar como quer que seja, guarde com aprender_regra e siga."""
+
+CALC_TOOL = {"type": "function", "function": {
+    "name": "calculadora",
+    "description": "Faz contas com exatidão: + - * / parênteses e porcentagem. Use para qualquer conta.",
+    "parameters": {"type": "object", "properties": {
+        "conta": {"type": "string", "description": "Só números e sinais, ex.: '4.89 * 3.40' ou '15% de 80'."}},
+        "required": ["conta"]}}}
+
+CAR_TOOL = {"type": "function", "function": {
+    "name": "consulta_carro",
+    "description": "Gasto de combustível do carro (galões e dólares) e abastecimentos, por dia, pelo histórico do tanque.",
+    "parameters": {"type": "object", "properties": {
+        "quando": {"type": "string", "description": "'hoje', 'ontem', 'terça', '20/12', 'semana' ou 'mês'."}},
+        "required": ["quando"]}}}
 
 HOME_TOOL = {
     "type": "function",
@@ -136,10 +166,13 @@ def build_context(s: Settings, panel: dict[str, Any]) -> str:
         if car.get("portas_abertas"):
             bits.append("porta aberta: " + ", ".join(car["portas_abertas"]))
         lines.append(f"Carro ({car.get('nome') or 'carro'}, último envio {car.get('atualizado')}): " + ", ".join(bits) + ".")
-        ontem = (car.get("consumo") or {}).get("ontem") or {}
-        if ontem.get("litros"):
-            lines.append(f"Combustível gasto ontem: {ontem['litros']} litros ({ontem['galoes']} galões), "
-                         f"cerca de US$ {ontem['custo_usd']}, {ontem['km']} km rodados.")
+        consumo = car.get("consumo") or {}
+        for quando in ("hoje", "ontem"):
+            d = consumo.get(quando) or {}
+            if d.get("galoes"):
+                lines.append(f"Combustível gasto {quando}: {d['galoes']} galões, cerca de US$ {d['custo_usd']:.2f} "
+                             f"(a US$ {consumo.get('preco_galao_usd', 0):.2f} o galão)"
+                             + (f", {d['km']} km rodados." if d.get("km") else "."))
     tcg = panel.get("tcg")
     if tcg and tcg.get("configured"):
         for jogo, nome in (("pokemon", "Pokémon"), ("lorcana", "Lorcana")):
@@ -259,7 +292,9 @@ NUM_CTX = 8192
 
 class Assistant:
     def __init__(self, client: httpx.AsyncClient, settings: Settings, search=web_search,
-                 news=news_search, home=None, brain=None):
+                 news=news_search, home=None, brain=None, fuel_rows=None, recibos=None):
+        self.recibos = recibos or (lambda: [])
+        self.fuel_rows = fuel_rows  # função que devolve as leituras do tanque
         self.home = home
         self.brain = brain
         self.client = client
@@ -268,7 +303,7 @@ class Assistant:
         self.news = news
         self.research = Research(client)
 
-    async def _ollama_chat(self, model: str, messages: list[dict], tools=None) -> dict:
+    async def _ollama_chat(self, model: str, messages: list[dict], tools=None, think: bool = False) -> dict:
         body: dict[str, Any] = {
             "model": model,
             "messages": messages,
@@ -279,7 +314,9 @@ class Assistant:
             "options": {"temperature": 0.6, "num_ctx": NUM_CTX},
         }
         if model.startswith("qwen3"):
-            body["think"] = False
+            body["think"] = think
+            if think:
+                body["options"]["num_predict"] = 2500  # não deixa o raciocínio se alongar sem fim
         if tools:
             body["tools"] = tools
         r = await self.client.post(f"{self.s.ollama_url}/api/chat", json=body, timeout=180)
@@ -337,37 +374,124 @@ class Assistant:
                         "used_vision": False, "sources": sources, "tools": used}
             msgs.append(msg)
             for call in calls:
-                fn = call.get("function", {})
-                args = fn.get("arguments") or {}
-                if isinstance(args, str):
-                    try:
-                        args = json.loads(args)
-                    except json.JSONDecodeError:
-                        args = {"consulta": args}
-                name = fn.get("name")
-                used.append(str(name))
-                if name in ("buscar_web", "buscar_noticias"):
-                    fn_search = self.search if name == "buscar_web" else self.news
-                    results = await self.research.run(name, args.get("consulta", ""), fn_search)
-                    sources.extend(r for r in results if r.get("href"))
-                    content = json.dumps(results, ensure_ascii=False)[:9000]
-                elif name == "controlar_casa" and self.home is not None:
-                    valor = args.get("valor")
-                    try:
-                        valor = float(valor) if valor not in (None, "") else None
-                    except (TypeError, ValueError):
-                        valor = None
-                    content = await self.home.command(str(args.get("dispositivo", "")),
-                                                      str(args.get("acao", "listar")), valor)
-                elif self.brain is not None and name in self.brain.TOOL_NAMES:
-                    content = await self.brain.run_tool(name, args, pessoa)
-                else:
-                    content = "Ferramenta desconhecida."
-                msgs.append({"role": "tool", "content": content, "tool_name": fn.get("name", "")})
+                used.append(str(call.get("function", {}).get("name")))
+                msgs.append(await self._run_call(call, pessoa, sources))
         # Rodadas esgotadas: pede a resposta final sem ferramentas.
         msg = await self._ollama_chat(self.s.chat_model, msgs)
         return {"text": _strip_think(msg.get("content", "")), "model": self.s.chat_model,
                 "used_vision": False, "sources": sources, "tools": used}
+
+    async def _run_call(self, call: dict, pessoa: str, sources: list[dict]) -> dict:
+        """Roda uma ferramenta pedida pelo modelo e devolve a mensagem com o resultado."""
+        fn = call.get("function", {})
+        args = fn.get("arguments") or {}
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except json.JSONDecodeError:
+                args = {"consulta": args}
+        name = fn.get("name")
+        if name in ("buscar_web", "buscar_noticias"):
+            fn_search = self.search if name == "buscar_web" else self.news
+            results = await self.research.run(name, args.get("consulta", ""), fn_search)
+            sources.extend(r for r in results if r.get("href"))
+            content = json.dumps(results, ensure_ascii=False)[:9000]
+        elif name == "calculadora":
+            content = esperto.calcular(args.get("conta") or args.get("consulta") or "")
+        elif name == "consulta_carro" and self.fuel_rows is not None:
+            content = self._car_text(str(args.get("quando") or args.get("consulta") or ""))
+        elif name == "controlar_casa" and self.home is not None:
+            valor = args.get("valor")
+            try:
+                valor = float(valor) if valor not in (None, "") else None
+            except (TypeError, ValueError):
+                valor = None
+            content = await self.home.command(str(args.get("dispositivo", "")),
+                                              str(args.get("acao", "listar")), valor)
+        elif self.brain is not None and name in self.brain.TOOL_NAMES:
+            content = await self.brain.run_tool(name, args, pessoa)
+        else:
+            content = "Ferramenta desconhecida."
+        return {"role": "tool", "content": content, "tool_name": fn.get("name", "")}
+
+    def _car_text(self, quando: str) -> str:
+        return esperto.consulta_carro(self.fuel_rows(), self.s.timezone, self.s.car_tank_l, self.s.fuel_price_gal, quando,
+                                      recibos=self.recibos())
+
+    async def reply_whatsapp(self, history: list[dict[str, str]], panel: dict[str, Any],
+                             pessoa: str | None = None) -> dict[str, Any]:
+        """Conversa por escrito, com mais cuidado que a voz do iPad: raciocina antes, recebe só os dados e as
+        ferramentas do assunto, faz contas na calculadora e tem os números conferidos antes de responder."""
+        history = [{"role": m["role"], "content": str(m.get("content", ""))[:2000]}
+                   for m in history[-16:] if m.get("role") in ("user", "assistant")]
+        if not history or history[-1]["role"] != "user":
+            raise ValueError("A última mensagem precisa ser do usuário.")
+        pessoa = pessoa or self.s.pessoa_tela
+        pergunta = esperto.plain(history[-1]["content"]).strip()
+        papo = bool(esperto.BATE_PAPO.match(pergunta))
+        temas = esperto.assuntos(history)
+
+        painel = esperto.filtrar_painel(panel, temas)
+        dados = build_context(self.s, painel)
+        if self.fuel_rows is not None and (temas is None or "carro" in temas):
+            dados += "\nCombustível do carro, dia a dia (já calculado, use estes valores):\n" + self._car_text("semana")
+        prompt = SYSTEM_PROMPT + "\n\n" + WHATSAPP_PROMPT + "\n\n" + dados
+        if self.brain is not None:
+            extra = await self.brain.context(history[-1]["content"], pessoa, temas)
+            if extra:
+                prompt += "\n\n" + extra
+        if esperto.CORRIGINDO.search(pergunta):
+            prompt += ("\n\nA pessoa parece estar corrigindo você. Confira os dados de novo, corrija a resposta e, se ela "
+                       "ensinou como quer que você faça daqui para frente, use aprender_regra.")
+
+        tools = [SEARCH_TOOL, NEWS_TOOL, CALC_TOOL]
+        if self.fuel_rows is not None:
+            tools.append(CAR_TOOL)
+        if self.home is not None and self.home.configured:
+            tools.append(HOME_TOOL)
+        if self.brain is not None:
+            tools += self.brain.tools() + self.brain.rule_tools()
+        tools = esperto.filtrar_ferramentas(tools, temas)
+
+        # A marca dos comandos serve só para a conferência: o modelo não a vê (senão ele a copia na resposta).
+        msgs: list[dict[str, Any]] = [{"role": "system", "content": prompt},
+                                      *({**m, "content": m["content"].removeprefix(COMANDO)} for m in history)]
+        sources: list[dict[str, str]] = []
+        # As falas antigas da assistente não contam como prova: ela pode ter errado antes.
+        fontes = [prompt, *(m["content"] for m in history if m["role"] == "user" or m["content"].startswith(COMANDO))]
+        used: list[str] = []  # ferramentas chamadas (o agente vigia olha isso)
+        out = {"model": self.s.chat_model, "used_vision": False, "sources": sources, "tools": used}
+        refez = False
+        texto = ""
+        for rodada in range(6):  # ferramentas + uma nova tentativa se algum número não bater
+            final = rodada == 5
+            msg = await self._ollama_chat(self.s.chat_model, msgs, tools=None if final else tools, think=not papo)
+            calls = [] if final else (msg.get("tool_calls") or [])
+            texto = _strip_think(msg.get("content", ""))
+            if not calls and not texto:  # gastou tudo raciocinando: responde direto
+                msg = await self._ollama_chat(self.s.chat_model, msgs)
+                texto = _strip_think(msg.get("content", ""))
+            if calls:
+                msgs.append(msg)
+                for call in calls:
+                    used.append(str(call.get("function", {}).get("name")))
+                    r = await self._run_call(call, pessoa, sources)
+                    msgs.append(r)
+                    fontes.append(r["content"])
+                continue
+            ruins = esperto.numeros_sem_base(texto, fontes, so_dinheiro=temas is None)
+            if not ruins:
+                return {**out, "text": texto}
+            log.info("Números sem base na resposta (%d); %s", len(ruins), "desisti" if refez else "pedindo de novo")
+            if refez or final:
+                break
+            refez = True
+            msgs += [{"role": "assistant", "content": texto},
+                     {"role": "user", "content": f"[Conferência automática] Estes valores não estão nos dados: {', '.join(ruins)}. "
+                      "Responda de novo à minha última pergunta usando só os dados ou a calculadora. "
+                      "Se o dado não existe, diga que não tem. Não comente esta conferência."}]
+        return {**out, "text": "Não tenho esse valor confirmado nos meus dados, então prefiro não chutar. "
+                               "Me diga o dia ou o que você quer saber, que eu confiro."}
 
     async def look(self, image_b64: str, prompt: str) -> str:
         """Pergunta ao modelo de visão sobre uma imagem (usado pelo vigia das câmeras)."""

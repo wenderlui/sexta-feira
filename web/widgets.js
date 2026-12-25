@@ -124,14 +124,14 @@ async function loadCar() {
     const n = (v, d = 1) => Number(v ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: d });
     const usd2 = (v) => Number(v ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     box.innerHTML = `
-      ${semDados ? "" : `<div class="w-car-mini muted">Ontem: <b>${n(o.galoes, 2)} gal</b> · <b>US$ ${usd2(o.custo_usd)}</b> · ${o.km ?? 0} km</div>`}
+      ${semDados ? "" : `<div class="w-car-mini muted">Ontem: <b>${n(o.galoes, 2)} gal</b> · <b>US$ ${usd2(o.custo_usd)}</b>${o.km ? ` · ${o.km} km` : ""}</div>`}
       <div class="w-car-label">GASTO DE ONTEM${o.dia ? ` · ${esc(new Date(o.dia + "T12:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }))}` : ""}</div>
       ${semDados ? `<p class="muted">Ainda juntando dados: o primeiro dia completo aparece amanhã.</p>` : `
       <div class="w-car-duo">
         <div><b class="num">${n(o.galoes, 2)}</b><span>galões</span></div>
         <div><b class="num"><small>US$</small> ${usd2(o.custo_usd)}</b><span>a US$ ${usd2(c.consumo?.preco_galao_usd)}/gal</span></div>
       </div>
-      <div class="w-car-row muted"><span>${n(o.litros)} L</span><span>${o.km ?? 0} km</span>
+      <div class="w-car-row muted"><span>Hoje: ${n(h.galoes, 2)} gal · US$ ${usd2(h.custo_usd)}</span>${o.km ? `<span>${o.km} km</span>` : ""}
         ${o.mpg ? `<span>${n(o.mpg)} mpg</span>` : ""}</div>`}
       ${w7.dias ? `<div class="w-car-avg muted" title="Média dos últimos ${w7.dias} dias com leitura">Média ${w7.dias} dias: US$ ${usd2(w7.custo_dia_usd)}/dia · US$ ${usd2(w7.custo_semana_usd)}/semana</div>` : ""}
       ${prev?.texto ? `<p class="car-fuel-tip ${prev.quando === "hoje" || prev.quando === "amanhã" ? "warn" : ""}">⛽ ${esc(prev.texto)}</p>` : ""}
