@@ -29,4 +29,9 @@ $ErrorActionPreference = "Continue"
 # Sem isto, a biblioteca numérica (runtime Intel Fortran) derruba o processo quando o console
 # escondido recebe aviso de fechamento (logoff): "forrtl: error (200) ... window-CLOSE event".
 $env:FOR_DISABLE_CONSOLE_CTRL_HANDLER = "1"
+# Agente vigia e professor (python -m sexta.agente): processo à parte, escondido, para avisar no WhatsApp mesmo
+# se o servidor cair e para dar as aulas de madrugada. Se já estiver rodando, o novo sai sozinho.
+$env:PYTHONPATH = Join-Path $raiz "server"
+$pyw = if (Test-Path ".venv\Scripts\pythonw.exe") { ".venv\Scripts\pythonw.exe" } else { ".venv\Scripts\python.exe" }
+Start-Process -FilePath $pyw -ArgumentList "-m", "sexta.agente" -WorkingDirectory $raiz -WindowStyle Hidden -ErrorAction SilentlyContinue
 cmd /c ".venv\Scripts\python.exe -m uvicorn sexta.app:app --app-dir server --host 127.0.0.1 --port 8000 >> logs\servidor.log 2>&1"

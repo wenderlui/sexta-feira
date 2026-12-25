@@ -333,6 +333,24 @@ def test_fuel_ignores_bad_bluelink_reading_and_noise():
     assert d["pct"] == 5.0  # 60 → 55, sem contar o 20 nem o vai-e-volta
 
 
+def test_fuel_refuel_midday_and_midnight_noise():
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("America/New_York")
+    rows = [
+        _row("2026-12-22T17:00:00-05:00", 56),
+        _row("2026-12-22T22:00:00-05:00", 58),  # oscilou para cima antes da meia-noite: não é gasto
+        _row("2026-12-23T08:00:00-05:00", 56),
+        _row("2026-12-23T10:00:00-05:00", 45),
+        _row("2026-12-23T11:00:00-05:00", 44),  # 1% que ficava de fora da conta
+        _row("2026-12-23T14:00:00-05:00", 99),  # abasteceu
+        _row("2026-12-23T18:00:00-05:00", 85),
+    ]
+    d = day_usage(rows, datetime(2026, 12, 23, 12, tzinfo=tz), tz, 71.2, 3.4)
+    assert d["pct"] == 26.0  # (56 - 44) + (99 - 85)
+    assert d["galoes"] == 4.89 and d["custo_usd"] == 16.63
+    assert d["abasteceu_galoes"] == 10.34 and d["fim_pct"] == 85
+
+
 def test_fuel_weekly_average_refuels_and_forecast():
     from zoneinfo import ZoneInfo
     from sexta.fuel import forecast

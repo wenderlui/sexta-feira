@@ -32,6 +32,8 @@ import httpx
 from . import agenda as agenda_mod
 from . import encomendas as enc_mod
 from .lembretes import Reminders, split_items
+from .esperto import SEM_MEMORIA
+from .licoes import Lessons, parse_lesson_reply
 from .memoria import SENSIVEL, TIPOS, Memory, ollama_embedder, parse_review_reply
 from .olhar import CameraEyes
 from .presenca import Presence, norm_mac, scan_async
@@ -77,6 +79,10 @@ MEMORY_TOOLS = [
     _fn("o_que_voce_sabe", "Diz o que você lembra sobre a pessoa ou um assunto (quando ela perguntar o que você sabe).",
         {"assunto": {"type": "string", "description": "Assunto, ou vazio para um resumo geral."}}),
 ]
+RULE_TOOL = _fn("aprender_regra", "Guarda uma correção ou regra de como a pessoa quer que você responda ou faça "
+                "daqui para frente. Use quando ela disser que está errado e ensinar o certo.",
+                {"regra": {"type": "string", "description": "A regra em uma frase, ex.: 'Mostrar gasolina em galões e dólares'."}},
+                ["regra"])
 REMINDER_TOOL = _fn(
     "lembrete", "Cria, lista ou cancela lembretes ('me lembra amanhã às 9 de ligar pro médico', "
     "'toda segunda às 8 tirar o lixo', 'quais meus lembretes', 'cancela o lembrete do lixo').",
@@ -128,6 +134,8 @@ class Brain:
                                        embed=ollama_embedder(client, settings.ollama_url, settings.embed_model) if client else None,
                                        chat=self._chat_json if client else None)
         self.reminders = Reminders(data_dir / "lembretes.json", settings.timezone)
+        # lições que o agente professor escreve de madrugada (data/licoes.db)
+        self.lessons = Lessons(data_dir / "licoes.db", embed=self.memory.embed)
         self.presence = Presence()
         self.eyes = CameraEyes(self._vision_many if client else None)
         self.learn_delay = learn_delay
@@ -178,9 +186,9 @@ class Brain:
         r.raise_for_status()
         return r.json()["message"]["content"]
 
-    async def _vision_many(self, images: list[str], prompt: str, schema: dict) -> str:
+    async def _vision_many(self, images: list[str], prompt: str, schema: dict, num_ctx: int | None = None) -> str:
         body = {"model": self.s.vision_model, "stream": False, "format": schema, "keep_alive": "1m",
-                "options": {"temperature": 0},
+                "options": {"temperature": 0, **({"num_ctx": num_ctx} if num_ctx else {})},
                 "messages": [{"role": "user", "content": prompt, "images": images}]}
         r = await self.client.post(f"{self.s.ollama_url}/api/chat", json=body, timeout=180)
         r.raise_for_status()
@@ -272,19 +280,33 @@ class Brain:
         await self.notify(txt, "encomenda", whatsapp=fora or e["status"] == "problema")
 
     # ------------------------------------------------------------------ contexto para a conversa
-    async def context(self, query: str, pessoa: str) -> str:
+    async def context(self, query: str, pessoa: str, temas: set[str] | None = None) -> str:
+        """temas: assuntos da conversa (WhatsApp); com eles, agenda, compras e encomendas só entram se combinarem."""
+        cabe = lambda t: temas is None or t in temas
         parts = []
+        regras = self.memory.rules(pessoa)
+        if regras:
+            parts.append("Regras que a pessoa te ensinou (siga sempre):\n" + "\n".join(f"- {r['texto']}" for r in regras))
         try:
-            mem = await self.memory.context(query, pessoa)
+            # Buscar por significado troca o modelo na placa de vídeo (~5 s). Quando o assunto já traz os dados
+            # (carro, cripto, tempo…), a busca por palavras basta.
+            mem = await self.memory.context(query, pessoa, semantico=not (temas and temas <= SEM_MEMORIA))
         except Exception as exc:
             log.info("Memória sem contexto agora: %s", exc)
             mem = ""
         if mem:
             parts.append(mem)
+        try:
+            lic = await self.lessons.context(query)
+        except Exception as exc:  # banco ocupado pelo agente etc.: segue sem as lições
+            log.info("Lições indisponíveis agora: %s", exc)
+            lic = ""
+        if lic:
+            parts.append(lic)
         parts.append(f"Quem está falando agora: {pessoa}. Pessoas da casa: {', '.join(self.people)}.")
         try:
             ev = agenda_mod.today((self.agenda_cache or {}).get("eventos", []), self.s.timezone)
-            if ev:
+            if ev and cabe("lembretes"):
                 parts.append("Agenda de hoje: " + "; ".join(
                     f"{'dia todo' if e['dia_todo'] else _hhmm(e['inicio'])} {e['titulo']}"
                     + (f" ({e['agenda']})" if e.get("agenda") else "") for e in ev[:6]))
@@ -292,13 +314,13 @@ class Brain:
             pass
         pend = [r for r in self.reminders.pending(pessoa)
                 if datetime.fromisoformat(r["quando"]) <= datetime.now(self.tz) + timedelta(hours=24)]
-        if pend:
+        if pend and cabe("lembretes"):
             parts.append("Lembretes nas próximas 24 h: " + "; ".join(
                 f"{_dia(r['quando'], self.tz)} {_hhmm(r['quando'])} {r['texto']}" for r in pend[:5]))
-        if self.reminders.lista:
+        if self.reminders.lista and cabe("compras"):
             parts.append(f"Lista de compras tem {len(self.reminders.lista)} itens.")
         vem = [e for e in (self.packages or {}).get("encomendas", []) if e["status"] != "entregue"]
-        if vem:
+        if vem and cabe("encomendas"):
             parts.append("Encomendas a caminho: " + "; ".join(
                 f"{e.get('loja')}: {e.get('item') or 'pedido'} ({enc_mod.ROTULO.get(e['status'])}"
                 + (f", previsão {e['previsao']}" if e.get("previsao") else "") + ")" for e in vem[:4]))
@@ -314,7 +336,10 @@ class Brain:
             out.append(PRESENCE_TOOL)
         return out
 
-    TOOL_NAMES = {"lembrar", "esquecer", "o_que_voce_sabe", "lembrete", "lista_compras", "agenda", "encomendas",
+    def rule_tools(self) -> list[dict]:
+        return [RULE_TOOL]
+
+    TOOL_NAMES = {"aprender_regra", "lembrar", "esquecer", "o_que_voce_sabe", "lembrete", "lista_compras", "agenda", "encomendas",
                   "quem_esta_em_casa"}
 
     async def run_tool(self, name: str, args: dict, pessoa: str) -> str:
@@ -333,6 +358,9 @@ class Brain:
             return {"nova": "Guardado.", "igual": "Isso eu já sabia (reforcei).",
                     "atualizou": f"Atualizei (antes: {r.get('antiga', '')}).",
                     "recusada": f"Não guardei: {r.get('motivo', '')}."}[r["acao"]]
+        if name == "aprender_regra":
+            r = await self.memory.remember(str(a.get("regra") or a.get("texto") or ""), pessoa, "regra", "correção", confirmado=True)
+            return f"Não guardei: {r.get('motivo', '')}." if r["acao"] == "recusada" else "Regra guardada. Vou seguir daqui para frente."
         if name == "esquecer":
             hits = await self.memory.search(str(a.get("assunto", "")), pessoa, k=3, min_score=0.3)
             if not hits:
@@ -392,12 +420,13 @@ class Brain:
         return "Ferramenta desconhecida."
 
     # ------------------------------------------------------------------ depois de cada conversa
-    def after_turn(self, pessoa: str, canal: str, pergunta: str, resposta: str) -> None:
+    def after_turn(self, pessoa: str, canal: str, pergunta: str, resposta: str, ms: int | None = None,
+                   ferramentas: list[str] | None = None) -> None:
         """Guarda a conversa e, 2 min depois da última fala, aprende o que valer a pena (uma vez por conversa)."""
         try:
             self.memory.log_turn(pessoa, canal, "user", pergunta)
             if resposta:
-                self.memory.log_turn(pessoa, canal, "assistant", resposta)
+                self.memory.log_turn(pessoa, canal, "assistant", resposta, ms, ferramentas)
         except Exception as exc:
             log.info("Memória: conversa não registrada (%s)", exc)
             return
@@ -417,8 +446,29 @@ class Brain:
         if novas:
             log.info("Memória aprendeu %d coisa(s) de %s", len(novas), pessoa)
 
+    def lesson_reply(self, texto: str) -> str | None:
+        """Resposta à revisão das lições do agente ('lições ok' / 'lições tira 2'). None se não for isso."""
+        r = parse_lesson_reply(texto)
+        if not r:
+            return None
+        rev = self.lessons.meta("revisao") or {}
+        ids = [i for i in rev.get("ids", []) if self.lessons.get(i)] if rev.get("ate", 0) >= time.time() else []
+        if not ids:
+            return "Não tenho lições esperando resposta agora. Elas ficam em Ajustes › AGENTE."
+        self.lessons.meta("revisao", None)
+        tirar = [ids[n - 1] for n in r.get("numeros", []) if 1 <= n <= len(ids)] if r["acao"] == "recusar" else []
+        for lid in ids:
+            self.lessons.set_state(lid, "recusada" if lid in tirar else "ativa")
+        if r["acao"] == "recusar" and not tirar:
+            return "Não achei esses números; aprovei todas."
+        ok = len(ids) - len(tirar)
+        return f"📚 Combinado: {ok} lição(ões) valendo" + (f" e {len(tirar)} descartada(s)." if tirar else ".")
+
     def review_reply(self, pessoa: str, texto: str) -> str | None:
-        """Resposta à revisão da noite ('ok' / 'esquece 2'). None se não for isso."""
+        """Resposta à revisão da noite ('ok' / 'esquece 2') ou das lições. None se não for isso."""
+        lic = self.lesson_reply(texto)
+        if lic:
+            return lic
         rev = (self.st.get("revisao") or {}).get(pessoa)
         if not rev or rev.get("ate", 0) < time.time():
             return None

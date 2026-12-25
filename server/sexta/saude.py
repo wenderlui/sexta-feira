@@ -78,6 +78,22 @@ def age(nome: str, iso: str | None, warn_h: float, err_h: float, what: str) -> d
     return item(nome, OK if h < warn_h else ATENCAO if h < err_h else ERRO, f"última {what} há {when}")
 
 
+def agent(st: dict) -> dict:
+    """Agente vigia (data/agente.json, escrito a cada minuto pelo python -m sexta.agente)."""
+    nome = "Agente vigia e professor"
+    if not st:
+        return item(nome, ATENCAO, "não está rodando (o iniciar.ps1 liga junto com o servidor)")
+    idade = time.time() - float(st.get("atualizado") or 0)
+    if idade > 300:
+        return item(nome, ERRO, f"parou há {idade / 60:.0f} min")
+    bits = []
+    if st.get("prova"):
+        bits.append(f"nota da última prova {st['prova'].get('nota')}/10")
+    if st.get("licoes_pendentes"):
+        bits.append(f"{st['licoes_pendentes']} lição(ões) para aprovar")
+    return item(nome, OK, "vigiando" + (": " + ", ".join(bits) if bits else ""))
+
+
 def summarize(items: list[dict]) -> str:
     if any(i["estado"] == ERRO for i in items):
         return ERRO

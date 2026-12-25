@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 import logging
+import os
 import re
 import time
 from contextlib import asynccontextmanager
@@ -17,7 +18,7 @@ from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 
 from . import defi, onchain, providers, system
-from .assistant import Assistant, wants_vision
+from .assistant import COMANDO, Assistant, wants_vision
 from .cache import TTLCache
 from .config import Settings
 from .speech import Transcriber
@@ -27,7 +28,8 @@ from .home import CATALOG, CATALOG_BY_ID, Home, HomeError
 from .cameras import Alerts, Watchman
 from .inbox import Inbox
 from . import market, news as news_mod
-from .fuel import FuelLog, summary as fuel_summary
+from . import recibo
+from .fuel import FuelLog, RefuelLog, price_at, summary as fuel_summary, week_summary
 from . import vigias, news_rank, saude, cerebro
 from .bot import BotError
 import base64
@@ -193,10 +195,33 @@ class ConversaIn(BaseModel):
     canal: str = Field(default="whatsapp", pattern=r"^[a-z]{2,16}$")
 
 
+class AbasteceuIn(BaseModel):
+    texto: str = Field(default="", max_length=1000)
+    imagem: str | None = Field(default=None, max_length=12_000_000)
+
+
+class LeituraIn(BaseModel):
+    atualizado: str = Field(max_length=40)
+    combustivel: float = Field(ge=0, le=100)
+    hodometro_km: float | None = None
+
+
+class RegistroIn(BaseModel):
+    pergunta: str = Field(default="", max_length=4000)
+    resposta: str = Field(min_length=1, max_length=8000)
+    pessoa: str = Field(default="", max_length=40)
+    canal: str = Field(default="whatsapp", pattern=r"^[a-z]{2,16}$")
+
+
 class MemoriaIn(BaseModel):
     texto: str = Field(min_length=1, max_length=400)
     tipo: str = "fato"
     pessoa: str = Field(default="", max_length=40)
+
+
+class LicaoPatch(BaseModel):
+    estado: str | None = None  # pendente | ativa | recusada
+    licao: str | None = Field(default=None, max_length=400)
 
 
 class MemoriaPatch(BaseModel):
@@ -252,6 +277,8 @@ def create_app(
     mouth = speaker or Speaker(settings)
     inbox = inbox or Inbox()
     fuel_log = fuel_log or FuelLog()
+    refuel_log = RefuelLog(fuel_log.path.with_name("abastecimentos.json"))
+    fresh = {"tentou": 0.0, "falhas": 0, "dia": "", "total": 0, "paradas": 0}
 
     async def _reaper():
         log = logging.getLogger("sexta")
@@ -272,7 +299,59 @@ def create_app(
                     await car()
             except Exception as exc:  # bot fora do ar etc.: tenta de novo depois
                 logging.getLogger("sexta").info("Carro sem leitura agora: %s", exc)
+            try:
+                await _car_fresh()
+            except Exception as exc:
+                logging.getLogger("sexta").info("O carro não respondeu ao pedido da hora: %s", exc)
             await asyncio.sleep(900)
+
+    async def _car_fresh(agora: datetime | None = None) -> bool:
+        """Pede o estado ao carro (isso acorda o carro).
+        Em uso (destrancado ou motor ligado: alguém vai usar ou está usando): a cada volta de 15 min, a qualquer hora.
+        Parado e trancado: de hora em hora, das 6h às 23h, só com a bateria de 12 V boa.
+        Esquecido destrancado (4 leituras sem ligar nem gastar): volta ao ritmo do carro parado.
+        Para até amanhã depois de 3 falhas ou 30 pedidos no dia, para não estourar o limite da Hyundai."""
+        cada = settings.car_fresh_min * 60
+        agora = agora or datetime.now(ZoneInfo(settings.timezone))
+        bot = state["home"].bot()
+        if cada <= 0 or not bot:
+            return False
+        if fresh["dia"] != agora.date().isoformat():
+            fresh.update(dia=agora.date().isoformat(), falhas=0, total=0)
+        folga = 300  # a volta é a cada 15 min: não deixa passar para 1h15
+        antes = await car()
+        em_uso = bool(antes.get("motor")) or antes.get("travado") is False
+        if not em_uso:
+            fresh["paradas"] = 0
+        em_uso = em_uso and (bool(antes.get("motor")) or fresh["paradas"] < 4)
+        if em_uso:
+            cada = min(cada, 900)
+        elif not 6 <= agora.hour < 23:
+            return False
+        if fresh["falhas"] >= 3 or fresh["total"] >= 30 or agora.timestamp() - fresh["tentou"] < cada - folga:
+            return False
+        if fuel_log.rows:
+            ultima = datetime.fromisoformat(fuel_log.rows[-1]["t"].replace("Z", "+00:00"))
+            if (agora - ultima).total_seconds() < cada - folga:
+                return False
+        bateria = antes.get("bateria_12v")
+        if not em_uso and bateria is not None and bateria < settings.car_fresh_bat:
+            return False
+        fresh["tentou"] = agora.timestamp()
+        fresh["total"] += 1
+        try:
+            data = await bot.json("/carro/atualizar", method="POST", timeout=170)
+        except BotError:
+            fresh["falhas"] += 1
+            raise
+        fresh["falhas"] = 0
+        parado = not data.get("motor") and data.get("combustivel") == antes.get("combustivel")
+        fresh["paradas"] = fresh["paradas"] + 1 if parado else 0
+        fuel_log.record(data)
+        _forget("car")
+        return True
+
+    app_car_fresh = _car_fresh
 
     async def _cam_watch():
         # De hora em hora: foto nova da Sala e do Quarto só para o painel.
@@ -286,6 +365,21 @@ def create_app(
             except Exception as exc:  # bot fora do ar etc.
                 logging.getLogger("sexta").info("Câmeras sem foto nova agora: %s", exc)
             await asyncio.sleep(settings.camera_snap)
+
+    async def _agent_watch():
+        # O agente vigia roda à parte (python -m sexta.agente). Se ele parar, o servidor abre outro (só no Windows).
+        if os.environ.get("SEXTA_AGENTE_AUTO", "1") == "0":
+            return
+        from .agente import spawn_agent
+        await asyncio.sleep(90)
+        while True:
+            try:
+                st = _agent_status()
+                if time.time() - float(st.get("atualizado") or 0) > 600 and await asyncio.to_thread(spawn_agent):
+                    logging.getLogger("sexta").info("Agente vigia estava parado: abri de novo")
+            except Exception as exc:
+                logging.getLogger("sexta").info("Não consegui abrir o agente: %s", exc)
+            await asyncio.sleep(600)
 
     vstate = vigias.VigiaState(store.path.parent / "vigias.json")
 
@@ -409,7 +503,9 @@ def create_app(
             "arm": lambda on: _arm(on),
             "weather": weather,
         })
-        state["assistant"] = Assistant(state["client"], settings, home=state["home"], brain=state["brain"], **kwargs)
+        state["assistant"] = Assistant(state["client"], settings, home=state["home"], brain=state["brain"],
+                                       fuel_rows=lambda: fuel_log.rows,
+                                       recibos=lambda: refuel_log.rows, **kwargs)
         state["watch"] = Watchman(settings, store, state["home"], alerts or Alerts(), state["assistant"].look)
         # Modo espera: nada é carregado na placa de vídeo ao ligar. A IA e o Whisper sobem
         # quando o iPad avisa que alguém começou a falar (/api/wake) e saem depois de
@@ -419,6 +515,7 @@ def create_app(
         state["cam_watch"] = asyncio.create_task(_cam_watch())
         state["vigias"] = asyncio.create_task(_vigias())
         state["brain_loop"] = asyncio.create_task(state["brain"].loop())
+        state["agent_watch"] = asyncio.create_task(_agent_watch())
         try:
             yield
         finally:
@@ -487,6 +584,7 @@ def create_app(
         items.append(saude.disk(store.path.parent))
         if bot:
             items.append(saude.age("Carro (Bluelink)", fuel_log.rows[-1]["t"] if fuel_log.rows else None, 30, 72, "leitura"))
+        items.append(saude.agent(_agent_status()))
         items.append(saude.age("Cópia de segurança", saude.last_backup(store.path.parent / "backups"), 30, 72, "cópia"))
         return saude.report(items)
 
@@ -578,14 +676,23 @@ def create_app(
         out["recados"] = [i for i in reversed(inbox.items) if not i.get("visto")][:5]
         return out
 
+    def _from_agent(request: Request) -> bool:
+        """Pergunta da prova do agente vigia: não entra no histórico nem na memória."""
+        sent = request.headers.get("x-sexta-agente") or ""
+        return bool(sent) and secrets.compare_digest(sent, _inbox_token())
+
     @app.post("/api/chat")
-    async def chat(req: ChatRequest):
+    async def chat(req: ChatRequest, request: Request):
         history = [m.model_dump() for m in req.messages]
         image = req.image if req.image and wants_vision(history[-1]["content"]) else None
         pessoa = state["brain"].person(req.pessoa or settings.pessoa_tela)
+        t0 = time.perf_counter()
         try:
             out = await state["assistant"].reply(history, await _panel(), image_b64=image, pessoa=pessoa)
-            state["brain"].after_turn(pessoa, "tela", history[-1]["content"], out.get("text", ""))
+            out["ms"] = ms = int((time.perf_counter() - t0) * 1000)
+            if not _from_agent(request):
+                state["brain"].after_turn(pessoa, "tela", history[-1]["content"], out.get("text", ""),
+                                          ms, out.get("tools"))
             return out
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
@@ -951,7 +1058,8 @@ def create_app(
         return {**value, "configured": value.get("configurado", True), "cached": cached}
 
     def _fuel() -> dict:
-        return fuel_summary(fuel_log.rows, settings.timezone, settings.car_tank_l, settings.fuel_price_gal)
+        return fuel_summary(fuel_log.rows, settings.timezone, settings.car_tank_l, settings.fuel_price_gal,
+                            recibos=refuel_log.rows)
 
     @app.get("/api/car")
     async def car():
@@ -991,6 +1099,70 @@ def create_app(
     @app.get("/api/car/fuel")
     async def car_fuel():
         return _fuel()
+
+    app.state.car_fresh = _car_fresh
+    app.state.refuel_log = refuel_log
+    app.state.forget = _forget
+
+    @app.get("/api/car/fuel/semana")
+    async def car_fuel_week():
+        return week_summary(fuel_log.rows, settings.timezone, settings.car_tank_l, settings.fuel_price_gal, refuel_log.rows)
+
+    @app.post("/api/leitura-carro")
+    async def car_reading(body: LeituraIn, request: Request):
+        """O dono pediu "!carro atualizar": a leitura entra na conta na hora, sem esperar a próxima volta."""
+        _check_inbox(request)
+        try:
+            idade = datetime.now(ZoneInfo(settings.timezone)) - datetime.fromisoformat(body.atualizado.replace("Z", "+00:00"))
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=422, detail="Data inválida.")
+        if not -600 <= idade.total_seconds() <= 86400:
+            return {"ok": False}
+        _forget("car")
+        return {"ok": fuel_log.record(body.model_dump())}
+
+    @app.post("/api/abastecimento")
+    async def refuel_add(body: AbasteceuIn, request: Request):
+        """Foto do recibo ou da bomba, ou "abasteci 10 galões, paguei $34". A foto só é lida aqui no PC."""
+        _check_inbox(request)
+        now = datetime.now(ZoneInfo(settings.timezone))
+        fonte = "mensagem"
+        if body.imagem:
+            try:
+                foto = await asyncio.to_thread(recibo.preparar_foto, body.imagem)
+                d = json.loads(await state["brain"]._vision_many([foto], recibo.PROMPT, recibo.SCHEMA, num_ctx=8192))
+            except ValueError:
+                return {"ok": False, "tipo": "outro", "texto": "⛽ Não consegui ler essa foto."}
+            except httpx.HTTPError as exc:
+                raise HTTPException(status_code=503, detail=f"IA de visão fora do ar: {exc.__class__.__name__}")
+            if d.get("tipo") not in ("recibo", "bomba"):
+                return {"ok": False, "tipo": "outro", "texto": "⛽ Não reconheci um recibo de combustível nem o visor da bomba nessa foto."}
+            fonte = "foto do recibo" if d["tipo"] == "recibo" else "foto da bomba"
+        else:
+            d = recibo.ler_texto(body.texto)
+        tanque = settings.car_tank_l / 3.78541
+        try:
+            v = recibo.fechar(d.get("galoes"), d.get("total"), d.get("preco_galao"),
+                              price_at(refuel_log.rows, now, settings.fuel_price_gal), tanque * 1.08, foto=bool(body.imagem))
+        except ValueError as exc:
+            return {"ok": False, "tipo": d.get("tipo", "texto"), "texto":
+                    f"⛽ {exc} Não anotei nada. Mande assim: *abasteci 10.5 galões, paguei $35.70*"}
+        t = recibo.quando(d, body.texto, now)
+        trocou = refuel_log.add({"t": t.isoformat(timespec="seconds"), "fonte": fonte, **v}, now)
+        _forget("car")
+        conta = f"{v['gal']:.2f} gal × ${v['preco']:.3f} = *${v['total']:.2f}*"
+        return {"ok": True, "tipo": d.get("tipo", "texto"), "texto": "\n".join([
+            f"⛽ *Abastecimento {'corrigido' if trocou else 'anotado'}* ({t:%d/%m %H:%M})", conta,
+            "_Completei com o preço conhecido do galão._" if v["estimado"] else f"_Pela {fonte}._",
+            "Se algo estiver errado, mande o certo (*abasteci 10.5 galões, paguei $35.70*) ou *apaga o abastecimento*."])}
+
+    @app.delete("/api/abastecimento")
+    async def refuel_undo(request: Request):
+        _check_inbox(request)
+        r = refuel_log.pop()
+        _forget("car")
+        return {"ok": bool(r), "texto": f"⛽ Apaguei o abastecimento de {r['gal']:.2f} gal (${r['total']:.2f})." if r
+                else "⛽ Não há abastecimento anotado para apagar."}
 
     # ---------------- Notícias da região ----------------
     regions = news_mod.parse_regions(settings.news_regions)
@@ -1227,13 +1399,26 @@ def create_app(
         rev = brain.review_reply(pessoa, texto)
         if rev:
             return {"texto": rev, "pessoa": pessoa}
-        history = brain.memory.recent_history(pessoa, body.canal) + [{"role": "user", "content": texto}]
+        history = brain.memory.recent_history(pessoa, body.canal, minutes=120, n=15) + [{"role": "user", "content": texto}]
+        t0 = time.perf_counter()
         try:
-            out = await state["assistant"].reply(history, await _panel(), pessoa=pessoa)
+            out = await state["assistant"].reply_whatsapp(history, await _panel(), pessoa=pessoa)
         except httpx.HTTPError as exc:
             raise HTTPException(status_code=503, detail=f"IA local fora do ar: {exc.__class__.__name__}")
-        brain.after_turn(pessoa, body.canal, texto, out.get("text", ""))
+        brain.after_turn(pessoa, body.canal, texto, out.get("text", ""), int((time.perf_counter() - t0) * 1000),
+                         out.get("tools"))
         return {"texto": out.get("text", ""), "pessoa": pessoa, "fontes": out.get("sources", [])[:3]}
+
+    @app.post("/api/conversa/registro")
+    async def conversa_registro(body: RegistroIn, request: Request):
+        """O bot respondeu um comando (carro, luz, câmera): entra no histórico para a conversa continuar dali."""
+        _check_inbox(request)
+        brain = state["brain"]
+        pessoa = brain.person(body.pessoa)
+        if body.pergunta.strip():
+            brain.memory.log_turn(pessoa, body.canal, "user", body.pergunta.strip())
+        brain.memory.log_turn(pessoa, body.canal, "assistant", COMANDO + body.resposta.strip()[:1500])
+        return {"ok": True}
 
     def _tipo(t: str | None) -> str:
         if t and t not in cerebro.TIPOS:
@@ -1274,6 +1459,41 @@ def create_app(
     async def memoria_delete(mid: int):
         if not state["brain"].memory.delete(mid):
             raise HTTPException(status_code=404, detail="Lembrança não encontrada.")
+        return {"ok": True}
+
+    # ---------------- Agente vigia e professor (processo à parte: python -m sexta.agente) ----------------
+    def _agent_status() -> dict:
+        try:
+            return json.loads((store.path.parent / "agente.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    @app.get("/api/agente")
+    async def agente_view():
+        les = state["brain"].lessons
+        st = _agent_status()
+        vivo = bool(st) and time.time() - float(st.get("atualizado") or 0) < 300
+        return {"vivo": vivo, "status": st, "licoes": les.list(limit=100), "estatisticas": les.stats(),
+                "aprovar": settings.agente_aprovar}
+
+    @app.patch("/api/agente/licoes/{lid}")
+    async def agente_licao_edit(lid: int, body: LicaoPatch):
+        les = state["brain"].lessons
+        if not les.get(lid):
+            raise HTTPException(status_code=404, detail="Lição não encontrada.")
+        try:
+            if body.licao is not None:
+                les.edit(lid, body.licao)
+            if body.estado is not None:
+                les.set_state(lid, body.estado)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        return les.get(lid)
+
+    @app.delete("/api/agente/licoes/{lid}")
+    async def agente_licao_delete(lid: int):
+        if not state["brain"].lessons.delete(lid):
+            raise HTTPException(status_code=404, detail="Lição não encontrada.")
         return {"ok": True}
 
     def _reminders_view() -> dict:

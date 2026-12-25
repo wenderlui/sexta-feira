@@ -306,6 +306,7 @@
         <button role="tab" aria-selected="false" data-tab="tab-voz">VOZ</button>
         <button role="tab" aria-selected="false" data-tab="tab-memoria">MEMÓRIA</button>
         <button role="tab" aria-selected="false" data-tab="tab-saude">SAÚDE</button>
+        <button role="tab" aria-selected="false" data-tab="tab-agente">AGENTE</button>
         <button role="tab" aria-selected="false" data-tab="tab-sobre">DADOS</button>
       </div>
       <div class="modal-body">
@@ -423,6 +424,17 @@
           <div class="row-btns"><button type="button" class="btn" id="saude-refresh">CONFERIR DE NOVO</button>
             <button type="button" class="btn" id="saude-backup">FAZER CÓPIA AGORA</button></div>
           <p class="muted">A cópia de segurança roda sozinha toda noite (pasta data\backups, dentro do OneDrive). Ficam as 14 últimas.</p>
+        </section>
+        <section id="tab-agente" role="tabpanel" hidden>
+          <h3 class="set-h">AGENTE VIGIA E PROFESSOR</h3>
+          <p class="muted" id="ag-status">Carregando…</p>
+          <ul class="saude-list" id="ag-resumo"></ul>
+          <h3 class="sub">Lições que ela aprendeu</h3>
+          <p class="muted" id="ag-stats"></p>
+          <ul class="mem-list" id="ag-licoes"></ul>
+          <p class="muted">O agente roda junto com a Sexta no PC. Ele avisa no WhatsApp se o servidor ou a IA local
+            caírem, e toda madrugada relê as conversas, acha onde ela errou e escreve uma lição com a resposta certa.
+            Lição pendente só vale depois do ✓ aqui ou de <b>lições ok</b> no WhatsApp. Tudo fica só no PC (data\licoes.db).</p>
         </section>
         <section id="tab-sobre" role="tabpanel" hidden>
           <div id="data-info"></div>
