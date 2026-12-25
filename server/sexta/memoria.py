@@ -35,7 +35,9 @@ from .store import DATA_DIR
 
 log = logging.getLogger("sexta")
 
-TIPOS = ("fato", "preferencia", "pessoa", "rotina", "objetivo", "evento", "casa")
+TIPOS = ("fato", "preferencia", "pessoa", "rotina", "objetivo", "evento", "casa", "regra")
+REGRA = "regra"  # correções: como a pessoa quer que a Sexta responda; entram em toda conversa dela
+APRENDE = tuple(t for t in TIPOS if t != REGRA)  # regra só nasce de pedido, nunca do aprendizado automático
 CASA = "casa"  # lembranças da casa: valem para todo mundo
 
 # nunca guardar: números de cartão, CPF, senhas, códigos
@@ -263,11 +265,11 @@ class Memory:
             return out
 
     async def search(self, query: str, pessoa: str | None = None, k: int = 6, min_score: float = 0.42,
-                     touch: bool = True) -> list[dict]:
+                     touch: bool = True, semantico: bool = True) -> list[dict]:
         """Lembranças que combinam com a pergunta (palavras + significado), da pessoa ou da casa."""
         kw = self._keyword(query)
         sem: dict[int, float] = {}
-        if self.embed and query.strip():
+        if semantico and self.embed and query.strip():
             v = await self.embed([query])
             if v:
                 qv = v[0]
@@ -308,6 +310,12 @@ class Memory:
                 self.db.commit()
         return out
 
+    def rules(self, pessoa: str, n: int = 12) -> list[dict]:
+        with self._lock:
+            rows = self.db.execute("SELECT * FROM memorias WHERE ativo=1 AND tipo=? AND pessoa IN (?, ?) "
+                                   "ORDER BY atualizado DESC LIMIT ?", (REGRA, pessoa, CASA, n)).fetchall()
+        return [self._row(r) for r in rows]
+
     def profile(self, pessoa: str | None, n: int = 8) -> list[dict]:
         """Perfil curto: as lembranças mais confirmadas e mais usadas (preferências e pessoas primeiro)."""
         sql = ("SELECT * FROM memorias WHERE ativo=1 AND tipo IN ('preferencia','pessoa','rotina','objetivo','casa','fato')"
@@ -317,9 +325,9 @@ class Memory:
             rows = self.db.execute(sql, ((pessoa, CASA, n) if pessoa else (n,))).fetchall()
         return [self._row(r) for r in rows]
 
-    async def context(self, query: str, pessoa: str | None) -> str:
+    async def context(self, query: str, pessoa: str | None, semantico: bool = True) -> str:
         """Texto para o prompt: perfil + o que combina com a pergunta. Vazio se não sabe nada."""
-        hits = await self.search(query, pessoa)
+        hits = [h for h in await self.search(query, pessoa, semantico=semantico) if h["tipo"] != REGRA]
         prof = [p for p in self.profile(pessoa) if p["id"] not in {h["id"] for h in hits}]
         lines = [f"- {m['texto']}" for m in hits + prof[: max(0, 10 - len(hits))]]
         if not lines:
@@ -421,7 +429,7 @@ class Memory:
             return []
         txt = "\n".join(f"{pessoa if m['role'] == 'user' else 'Assistente'}: {m['content'][:800]}" for m in falas)
         schema = {"type": "object", "properties": {"memorias": {"type": "array", "items": {"type": "object", "properties": {
-            "texto": {"type": "string"}, "tipo": {"type": "string", "enum": list(TIPOS)}}, "required": ["texto", "tipo"]}}},
+            "texto": {"type": "string"}, "tipo": {"type": "string", "enum": list(APRENDE)}}, "required": ["texto", "tipo"]}}},
             "required": ["memorias"]}
         async with self._learn_lock:
             try:

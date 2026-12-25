@@ -32,6 +32,7 @@ import httpx
 from . import agenda as agenda_mod
 from . import encomendas as enc_mod
 from .lembretes import Reminders, split_items
+from .esperto import SEM_MEMORIA
 from .memoria import SENSIVEL, TIPOS, Memory, ollama_embedder, parse_review_reply
 from .olhar import CameraEyes
 from .presenca import Presence, norm_mac, scan_async
@@ -77,6 +78,10 @@ MEMORY_TOOLS = [
     _fn("o_que_voce_sabe", "Diz o que você lembra sobre a pessoa ou um assunto (quando ela perguntar o que você sabe).",
         {"assunto": {"type": "string", "description": "Assunto, ou vazio para um resumo geral."}}),
 ]
+RULE_TOOL = _fn("aprender_regra", "Guarda uma correção ou regra de como a pessoa quer que você responda ou faça "
+                "daqui para frente. Use quando ela disser que está errado e ensinar o certo.",
+                {"regra": {"type": "string", "description": "A regra em uma frase, ex.: 'Mostrar gasolina em galões e dólares'."}},
+                ["regra"])
 REMINDER_TOOL = _fn(
     "lembrete", "Cria, lista ou cancela lembretes ('me lembra amanhã às 9 de ligar pro médico', "
     "'toda segunda às 8 tirar o lixo', 'quais meus lembretes', 'cancela o lembrete do lixo').",
@@ -178,9 +183,9 @@ class Brain:
         r.raise_for_status()
         return r.json()["message"]["content"]
 
-    async def _vision_many(self, images: list[str], prompt: str, schema: dict) -> str:
+    async def _vision_many(self, images: list[str], prompt: str, schema: dict, num_ctx: int | None = None) -> str:
         body = {"model": self.s.vision_model, "stream": False, "format": schema, "keep_alive": "1m",
-                "options": {"temperature": 0},
+                "options": {"temperature": 0, **({"num_ctx": num_ctx} if num_ctx else {})},
                 "messages": [{"role": "user", "content": prompt, "images": images}]}
         r = await self.client.post(f"{self.s.ollama_url}/api/chat", json=body, timeout=180)
         r.raise_for_status()
@@ -272,10 +277,17 @@ class Brain:
         await self.notify(txt, "encomenda", whatsapp=fora or e["status"] == "problema")
 
     # ------------------------------------------------------------------ contexto para a conversa
-    async def context(self, query: str, pessoa: str) -> str:
+    async def context(self, query: str, pessoa: str, temas: set[str] | None = None) -> str:
+        """temas: assuntos da conversa (WhatsApp); com eles, agenda, compras e encomendas só entram se combinarem."""
+        cabe = lambda t: temas is None or t in temas
         parts = []
+        regras = self.memory.rules(pessoa)
+        if regras:
+            parts.append("Regras que a pessoa te ensinou (siga sempre):\n" + "\n".join(f"- {r['texto']}" for r in regras))
         try:
-            mem = await self.memory.context(query, pessoa)
+            # Buscar por significado troca o modelo na placa de vídeo (~5 s). Quando o assunto já traz os dados
+            # (carro, cripto, tempo…), a busca por palavras basta.
+            mem = await self.memory.context(query, pessoa, semantico=not (temas and temas <= SEM_MEMORIA))
         except Exception as exc:
             log.info("Memória sem contexto agora: %s", exc)
             mem = ""
@@ -284,7 +296,7 @@ class Brain:
         parts.append(f"Quem está falando agora: {pessoa}. Pessoas da casa: {', '.join(self.people)}.")
         try:
             ev = agenda_mod.today((self.agenda_cache or {}).get("eventos", []), self.s.timezone)
-            if ev:
+            if ev and cabe("lembretes"):
                 parts.append("Agenda de hoje: " + "; ".join(
                     f"{'dia todo' if e['dia_todo'] else _hhmm(e['inicio'])} {e['titulo']}"
                     + (f" ({e['agenda']})" if e.get("agenda") else "") for e in ev[:6]))
@@ -292,13 +304,13 @@ class Brain:
             pass
         pend = [r for r in self.reminders.pending(pessoa)
                 if datetime.fromisoformat(r["quando"]) <= datetime.now(self.tz) + timedelta(hours=24)]
-        if pend:
+        if pend and cabe("lembretes"):
             parts.append("Lembretes nas próximas 24 h: " + "; ".join(
                 f"{_dia(r['quando'], self.tz)} {_hhmm(r['quando'])} {r['texto']}" for r in pend[:5]))
-        if self.reminders.lista:
+        if self.reminders.lista and cabe("compras"):
             parts.append(f"Lista de compras tem {len(self.reminders.lista)} itens.")
         vem = [e for e in (self.packages or {}).get("encomendas", []) if e["status"] != "entregue"]
-        if vem:
+        if vem and cabe("encomendas"):
             parts.append("Encomendas a caminho: " + "; ".join(
                 f"{e.get('loja')}: {e.get('item') or 'pedido'} ({enc_mod.ROTULO.get(e['status'])}"
                 + (f", previsão {e['previsao']}" if e.get("previsao") else "") + ")" for e in vem[:4]))
@@ -314,7 +326,10 @@ class Brain:
             out.append(PRESENCE_TOOL)
         return out
 
-    TOOL_NAMES = {"lembrar", "esquecer", "o_que_voce_sabe", "lembrete", "lista_compras", "agenda", "encomendas",
+    def rule_tools(self) -> list[dict]:
+        return [RULE_TOOL]
+
+    TOOL_NAMES = {"aprender_regra", "lembrar", "esquecer", "o_que_voce_sabe", "lembrete", "lista_compras", "agenda", "encomendas",
                   "quem_esta_em_casa"}
 
     async def run_tool(self, name: str, args: dict, pessoa: str) -> str:
@@ -333,6 +348,9 @@ class Brain:
             return {"nova": "Guardado.", "igual": "Isso eu já sabia (reforcei).",
                     "atualizou": f"Atualizei (antes: {r.get('antiga', '')}).",
                     "recusada": f"Não guardei: {r.get('motivo', '')}."}[r["acao"]]
+        if name == "aprender_regra":
+            r = await self.memory.remember(str(a.get("regra") or a.get("texto") or ""), pessoa, "regra", "correção", confirmado=True)
+            return f"Não guardei: {r.get('motivo', '')}." if r["acao"] == "recusada" else "Regra guardada. Vou seguir daqui para frente."
         if name == "esquecer":
             hits = await self.memory.search(str(a.get("assunto", "")), pessoa, k=3, min_score=0.3)
             if not hits:

@@ -56,6 +56,8 @@ class Settings:
     tcg_ttl: int = 1800           # coleções de cartas (o bot recalcula a cada 10 min)
     car_ttl: int = 300            # carro: último estado que ele mandou (não acorda o carro)
     car_tank_l: float = 71.2      # Hyundai Santa Fe 2022: 18,8 galões
+    car_fresh_min: int = 60       # pede o estado ao carro (acorda o carro) a cada N min, das 6h às 23h (em uso, a cada 15); 0 desliga
+    car_fresh_bat: int = 65       # …mas não com a bateria de 12 V abaixo disso (%)
     fuel_price_gal: float = 3.40  # US$ por galão (média em Lowell, dez/2026); ajuste no .env
     news_ttl: int = 1800
     news_regions: str | None = None
@@ -98,6 +100,8 @@ class Settings:
             tcg_ttl=int(env.get("SEXTA_TCG_TTL", cls.tcg_ttl)),
             car_ttl=int(env.get("SEXTA_CAR_TTL", cls.car_ttl)),
             car_tank_l=float(env.get("SEXTA_CAR_TANK_L", cls.car_tank_l)),
+            car_fresh_min=int(env.get("SEXTA_CARRO_ATUALIZA_MIN", cls.car_fresh_min)),
+            car_fresh_bat=int(env.get("SEXTA_CARRO_BATERIA_MIN", cls.car_fresh_bat)),
             fuel_price_gal=float(env.get("SEXTA_FUEL_PRICE", cls.fuel_price_gal)),
             news_ttl=int(env.get("SEXTA_NEWS_TTL", cls.news_ttl)),
             news_regions=env.get("SEXTA_NEWS") or None,
