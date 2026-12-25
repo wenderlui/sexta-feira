@@ -163,13 +163,15 @@ def worst(ps: list[dict], n: int) -> list[dict]:
 
 
 # ====================================================================== registro do servidor (puro)
-LOG_ERR = re.compile(r"\b(ERROR|CRITICAL)\b|Traceback \(most recent")
+LOG_ERR = re.compile(r"\b(ERROR|CRITICAL)\b")
+# última linha de um Traceback: "ConnectionResetError: [WinError 10054] ..." (é ela que diz qual foi o erro)
+LOG_EXC = re.compile(r"^(?:[\w.]+\.)?\w*(?:Error|Exception|Exit|Interrupt)\b(?::|$)")
 LOG_WARN = re.compile(r"\bWARNING\b")
 
 
 def signature(line: str) -> str:
     """Linha de erro sem data, números e caminhos, para juntar os parecidos."""
-    t = re.sub(r"^\S+ \S+ ", "", line.strip())               # data e hora do logging
+    t = re.sub(r"^\d{4}-\d{2}-\d{2}[ T]\S+ ", "", line.strip())   # data e hora do logging
     t = re.sub(r"[A-Za-z]:\\[^\s'\"]+|/[\w./-]{6,}", "<arq>", t)
     t = re.sub(r"0x[0-9a-f]+|\b\d+(?:[.,:]\d+)*\b", "#", t, flags=re.IGNORECASE)
     return re.sub(r"\s+", " ", t)[:140]
@@ -190,7 +192,18 @@ def scan_log(path: Path, offset: int, max_bytes: int = 2_000_000) -> tuple[int, 
         data = f.read()
     end = data.rfind(b"\n") + 1     # só linhas completas
     out = []
+    in_tb = False
     for raw in data[:end].decode("utf-8", "replace").splitlines():
+        if raw.startswith("Traceback (most recent"):
+            in_tb = True
+            continue
+        if in_tb:
+            if raw.startswith((" ", "\t")) or not raw.strip() or raw.startswith(("During handling", "The above exception")):
+                continue
+            in_tb = False
+            if LOG_EXC.match(raw):
+                out.append(("erro", signature(raw)))
+                continue
         if LOG_ERR.search(raw):
             out.append(("erro", signature(raw)))
         elif LOG_WARN.search(raw):
@@ -431,6 +444,11 @@ class Agent:
         await self._track("servidor", srv, t, day)
         await self._track("ollama", oll, t, day)
         # registro do servidor
+        if "log_offset" not in self.st:  # primeira vez: começa do fim (erros antigos não contam)
+            try:
+                self.st["log_offset"] = self.log_path.stat().st_size
+            except OSError:
+                self.st["log_offset"] = 0
         off, found = await asyncio.to_thread(scan_log, self.log_path, int(self.st.get("log_offset") or 0))
         self.st["log_offset"] = off
         if found:
