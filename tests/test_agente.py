@@ -81,9 +81,13 @@ def test_scan_log_offsets_and_rotation(tmp_path):
                    "2026-12-25 03:00:02,456 sexta WARNING Ferramenta agenda falhou: timeout 30\n"
                    "ERROR:    Exception in ASGI application\n"
                    "Traceback (most recent call last):\n"
+                   '  File "C:\\x\\app.py", line 10, in run\n'
+                   "    raise X\n"
+                   "ConnectionResetError: [WinError 10054] conexão fechada\n"
                    "linha incompleta", encoding="utf-8")
     off, found = scan_log(log, 0)
     assert [n for n, _ in found] == ["aviso", "erro", "erro"]
+    assert found[2][1].startswith("ConnectionResetError: [WinError #]")
     assert off == len(log.read_bytes()) - len(b"linha incompleta")
     off2, found2 = scan_log(log, off)
     assert found2 == [] and off2 == off
@@ -277,8 +281,13 @@ def test_watch_saude_red_twice(world):
 
 
 def test_watch_reads_log(world):
-    (world.tmp / "servidor.log").write_text("2026-12-25 10:00:00,1 sexta ERROR Rotina do cérebro falhou: x 1\n"
-                                            "2026-12-25 10:00:01,1 sexta ERROR Rotina do cérebro falhou: x 2\n", encoding="utf-8")
+    log = world.tmp / "servidor.log"
+    log.write_text("2026-12-24 10:00:00,1 sexta ERROR antigo\n", encoding="utf-8")
+    run(world.agent.check(datetime(2026, 12, 25, 10, 0, tzinfo=TZ)))
+    assert world.agent.st["horas"]["2026-12-25T10"]["erros"] == 0      # erros antigos não contam
+    with log.open("a", encoding="utf-8") as f:
+        f.write("2026-12-25 10:00:00,1 sexta ERROR Rotina do cérebro falhou: x 1\n"
+                                            "2026-12-25 10:00:01,1 sexta ERROR Rotina do cérebro falhou: x 2\n")
     run(world.agent.check(datetime(2026, 12, 25, 10, 0, tzinfo=TZ)))
     st = world.agent.st
     assert st["horas"]["2026-12-25T10"]["erros"] == 2
