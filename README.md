@@ -24,6 +24,11 @@ Assistente pessoal de IA que roda no seu PC 24/7 e usa o iPad como visor.
 - **Voz**: segure **FALAR** para conversar, ou ligue a **ESCUTA** e comece com "Sexta-feira…".
   Ela ouve com o Whisper no PC e responde com a voz do iPad. **MUDO** silencia as respostas.
 
+- **Agente vigia e professor** (roda junto, no mesmo PC): avisa no WhatsApp se o servidor ou a IA
+  caírem, e toda madrugada relê as conversas, acha onde ela errou e escreve lições que a IA local passa
+  a seguir (depois do seu "lições ok"). Faz uma prova com nota de 0 a 10 e manda um relatório de manhã.
+  Veja [docs/agente.md](docs/agente.md).
+
 Veja [docs/voz-e-ia.md](docs/voz-e-ia.md) para instalar a IA e a voz, e
 [docs/arquitetura.md](docs/arquitetura.md) para a pesquisa e as escolhas.
 
@@ -62,6 +67,7 @@ microfone em HTTPS, e o Tailscale resolve isso.
 | `GET /api/system` | CPU, RAM, GPU e VRAM do PC | a cada 1 min no painel (5 min de madrugada) |
 | `GET /api/config` | Cidade, moedas e intervalos | — |
 | `GET /api/health` | `{"status": "ok"}` | — |
+| `GET /api/agente` · `PATCH`/`DELETE /api/agente/licoes/{id}` | Estado do agente vigia, prova, lições (aprovar, descartar, apagar) | 1 min |
 
 As respostas ficam em cache no servidor, então vários aparelhos abertos não gastam
 mais chamadas. Se uma API cair, o painel mostra o último valor por até 10 vezes o

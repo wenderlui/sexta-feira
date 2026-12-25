@@ -48,7 +48,7 @@ function showTab(id) {
   for (const p of modal.querySelectorAll("[role=tabpanel]")) p.hidden = p.id !== id;
   try { localStorage.setItem(TAB_KEY, id); } catch { /* ok */ }
   ({ "tab-casa": loadDevices, "tab-conexoes": loadConnections, "tab-cameras": loadCameras,
-     "tab-recados": loadRecados, "tab-voz": loadVoice, "tab-saude": loadSaude, "tab-memoria": loadMemoria, "tab-sobre": loadData })[id]?.();
+     "tab-recados": loadRecados, "tab-voz": loadVoice, "tab-saude": loadSaude, "tab-agente": loadAgente, "tab-memoria": loadMemoria, "tab-sobre": loadData })[id]?.();
 }
 for (const b of modal.querySelectorAll(".tabs [role=tab]")) b.addEventListener("click", () => showTab(b.dataset.tab));
 
@@ -296,6 +296,67 @@ $("saude-backup")?.addEventListener("click", async (ev) => {
   catch (e) { b.textContent = `FALHOU: ${e.message}`; }
   finally { setTimeout(() => { b.disabled = false; b.textContent = "FAZER CÓPIA AGORA"; }, 4000); }
 });
+
+// ---------- Agente vigia e professor ----------
+const AG_ESTADO = { pendente: "⏳ esperando aprovação", ativa: "✓ valendo", recusada: "✗ descartada" };
+const MOTIVO_NOME = { correcao: "corrigida", repetiu: "repetida", nao_soube: "não sabia", formato: "formato",
+  longa: "longa", ingles: "inglês", vazia: "vazia", lenta: "lenta" };
+function agQuando(t) {
+  return t ? new Date(t * 1000).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
+}
+async function loadAgente() {
+  try {
+    const r = await api("/api/agente");
+    const st = r.status || {};
+    $("ag-status").textContent = r.vivo ? `Vigiando. Última conferência: ${agQuando(st.atualizado)}.`
+      : (st.atualizado ? `Parado desde ${agQuando(st.atualizado)}. O servidor tenta abrir de novo a cada 10 min.` : "Ainda não começou (ele liga junto com o servidor no PC).");
+    const linhas = [];
+    if (r.vivo) {
+      linhas.push(["Servidor", st.servidor_ok ? "ok" : "erro", st.servidor_ok ? "no ar" : "fora do ar"]);
+      linhas.push(["IA local", st.ollama_ok ? "ok" : "erro", st.ollama_ok ? "no ar" : "fora do ar"]);
+    }
+    if (st.prova) {
+      const notas = (st.provas || []).map((p) => p.nota);
+      const erradas = st.prova.questoes.filter((q) => !q.certo).map((q) => q.pergunta);
+      linhas.push(["Prova", st.prova.nota >= 8 ? "ok" : st.prova.nota >= 5 ? "atencao" : "erro",
+        `nota ${String(st.prova.nota).replace(".", ",")}/10 em ${agQuando(st.prova.quando)}` +
+        (notas.length > 1 ? ` · últimas: ${notas.slice(-7).join(" · ").replaceAll(".", ",")}` : "") +
+        (erradas.length ? ` · errou: ${erradas.join("; ")}` : "")]);
+    }
+    if (st.aula) {
+      const a = st.aula, mot = Object.entries(a.motivos || {}).map(([k, n]) => `${n} ${MOTIVO_NOME[k] || k}`).join(", ");
+      linhas.push(["Última aula", "ok", `${agQuando(a.quando)} · ${a.conversas} conversas, ${a.problemas} estudadas, ` +
+        `${a.novas.length} lição(ões) nova(s) · professor ${a.professor}` + (mot ? ` · problemas: ${mot}` : "")]);
+    }
+    $("ag-resumo").replaceChildren(...linhas.map(([n, e, d]) => el("li", { class: `saude-${e}` },
+      el("span", {}, SAUDE_ICON[e]), el("b", {}, n), el("small", {}, d))));
+    const s = r.estatisticas;
+    $("ag-stats").textContent = `${s.ativa} valendo · ${s.pendente} esperando · ${s.recusada} descartadas` +
+      (r.aprovar ? "" : " · aprovação automática ligada (AGENTE_APROVAR=0)");
+    $("ag-licoes").replaceChildren(...(r.licoes.length ? r.licoes.map(agRow)
+      : [el("li", { class: "muted" }, "Nenhuma lição ainda. A primeira aula é de madrugada, depois de um dia de conversas.")]));
+  } catch (e) { $("ag-status").textContent = `Não consegui ler o agente: ${e.message}`; }
+}
+function agRow(l) {
+  const set = (estado) => async () => { await api(`/api/agente/licoes/${l.id}`, { method: "PATCH", body: JSON.stringify({ estado }) }).catch(() => {}); loadAgente(); };
+  const btns = [];
+  if (l.estado !== "ativa") btns.push(el("button", { type: "button", class: "btn btn-sm", title: "Aprovar (passa a valer)", onclick: set("ativa") }, "✓"));
+  if (l.estado !== "recusada") btns.push(el("button", { type: "button", class: "btn btn-sm", title: "Descartar", onclick: set("recusada") }, "✗"));
+  btns.push(el("button", { type: "button", class: "btn btn-sm danger", title: "Apagar para sempre", onclick: async (ev) => {
+    const b = ev.currentTarget;
+    if (!b.classList.contains("armed")) { b.classList.add("armed"); b.textContent = "APAGAR?"; setTimeout(() => { b.classList.remove("armed"); b.textContent = "🗑"; }, 3000); return; }
+    await api(`/api/agente/licoes/${l.id}`, { method: "DELETE" }).catch(() => {}); loadAgente();
+  } }, "🗑"));
+  const det = el("details", {}, el("summary", {}, "ver o caso"),
+    el("p", {}, el("b", {}, "Pergunta: "), l.pergunta || "—"),
+    el("p", {}, el("b", {}, "Ela disse: "), l.resposta_antiga || "—"),
+    el("p", {}, el("b", {}, "Melhor seria: "), l.exemplo || "—"));
+  return el("li", { class: `mem-item${l.estado === "recusada" ? " off" : ""}` },
+    el("div", {}, el("span", { class: "mem-txt" }, l.licao),
+      el("small", {}, `${AG_ESTADO[l.estado] || l.estado} · ${l.gatilho}${l.motivo ? ` · ${l.motivo}` : ""} · ${agQuando(l.criado)}` +
+        (l.usos ? ` · usada ${l.usos}x` : "") + (l.reforcos ? ` · reforçada ${l.reforcos}x` : "")), det),
+    el("div", { class: "mem-btns" }, ...btns));
+}
 
 // ---------- Memória ----------
 const TIPO_NOME = { fato: "Fato", preferencia: "Gosto", pessoa: "Pessoa", rotina: "Rotina", objetivo: "Objetivo", evento: "Acontecimento", casa: "Casa" };

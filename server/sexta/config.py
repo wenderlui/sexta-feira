@@ -80,6 +80,13 @@ class Settings:
     tts_speed: float = 1.05
     tts_engine: str = "edge"      # "edge" (Microsoft, natural) ou "kokoro" (só local)
     edge_voice: str = "pt-BR-FranciscaNeural"
+    # Agente que vigia a Sexta e ensina a IA local (processo à parte: python -m sexta.agente)
+    agente_professor: str = ""       # modelo que corrige as respostas de madrugada; vazio = o mesmo da conversa, pensando
+    agente_hora_aula: int = 3        # hora da aula (GPU livre)
+    agente_hora_relatorio: int = 9   # hora do relatório do dia no WhatsApp (-1 = não manda)
+    agente_aprovar: bool = True      # lição nova só vale depois que um dono disser "ok"
+    agente_max_licoes: int = 6       # no máximo N lições por noite
+    agente_prova: bool = True        # prova de madrugada com perguntas fixas (nota de 0 a 10)
 
     @classmethod
     def from_env(cls, env_file: Path | None = None) -> "Settings":
@@ -122,4 +129,10 @@ class Settings:
             tts_speed=float(env.get("SEXTA_TTS_SPEED", cls.tts_speed)),
             tts_engine=env.get("SEXTA_TTS_ENGINE", cls.tts_engine).lower(),
             edge_voice=env.get("SEXTA_EDGE_VOICE", cls.edge_voice),
+            agente_professor=env.get("AGENTE_PROFESSOR", cls.agente_professor),
+            agente_hora_aula=int(env.get("AGENTE_HORA_AULA", cls.agente_hora_aula)),
+            agente_hora_relatorio=int(env.get("AGENTE_HORA_RELATORIO", cls.agente_hora_relatorio)),
+            agente_aprovar=env.get("AGENTE_APROVAR", "1").strip().lower() not in ("0", "false", "nao", "não"),
+            agente_max_licoes=int(env.get("AGENTE_MAX_LICOES", cls.agente_max_licoes)),
+            agente_prova=env.get("AGENTE_PROVA", "1").strip().lower() not in ("0", "false", "nao", "não"),
         )

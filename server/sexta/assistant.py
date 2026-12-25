@@ -323,6 +323,7 @@ class Assistant:
                     "used_vision": True, "sources": sources}
 
         msgs: list[dict[str, Any]] = [system, *history]
+        used: list[str] = []  # ferramentas chamadas (o agente vigia olha isso)
         for _ in range(3):  # até 3 rodadas de ferramenta
             tools = [SEARCH_TOOL, NEWS_TOOL]
             if self.home is not None and self.home.configured:
@@ -333,7 +334,7 @@ class Assistant:
             calls = msg.get("tool_calls") or []
             if not calls:
                 return {"text": _strip_think(msg.get("content", "")), "model": self.s.chat_model,
-                        "used_vision": False, "sources": sources}
+                        "used_vision": False, "sources": sources, "tools": used}
             msgs.append(msg)
             for call in calls:
                 fn = call.get("function", {})
@@ -344,6 +345,7 @@ class Assistant:
                     except json.JSONDecodeError:
                         args = {"consulta": args}
                 name = fn.get("name")
+                used.append(str(name))
                 if name in ("buscar_web", "buscar_noticias"):
                     fn_search = self.search if name == "buscar_web" else self.news
                     results = await self.research.run(name, args.get("consulta", ""), fn_search)
@@ -365,7 +367,7 @@ class Assistant:
         # Rodadas esgotadas: pede a resposta final sem ferramentas.
         msg = await self._ollama_chat(self.s.chat_model, msgs)
         return {"text": _strip_think(msg.get("content", "")), "model": self.s.chat_model,
-                "used_vision": False, "sources": sources}
+                "used_vision": False, "sources": sources, "tools": used}
 
     async def look(self, image_b64: str, prompt: str) -> str:
         """Pergunta ao modelo de visão sobre uma imagem (usado pelo vigia das câmeras)."""

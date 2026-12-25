@@ -32,6 +32,7 @@ import httpx
 from . import agenda as agenda_mod
 from . import encomendas as enc_mod
 from .lembretes import Reminders, split_items
+from .licoes import Lessons, parse_lesson_reply
 from .memoria import SENSIVEL, TIPOS, Memory, ollama_embedder, parse_review_reply
 from .olhar import CameraEyes
 from .presenca import Presence, norm_mac, scan_async
@@ -128,6 +129,8 @@ class Brain:
                                        embed=ollama_embedder(client, settings.ollama_url, settings.embed_model) if client else None,
                                        chat=self._chat_json if client else None)
         self.reminders = Reminders(data_dir / "lembretes.json", settings.timezone)
+        # lições que o agente professor escreve de madrugada (data/licoes.db)
+        self.lessons = Lessons(data_dir / "licoes.db", embed=self.memory.embed)
         self.presence = Presence()
         self.eyes = CameraEyes(self._vision_many if client else None)
         self.learn_delay = learn_delay
@@ -281,6 +284,13 @@ class Brain:
             mem = ""
         if mem:
             parts.append(mem)
+        try:
+            lic = await self.lessons.context(query)
+        except Exception as exc:  # banco ocupado pelo agente etc.: segue sem as lições
+            log.info("Lições indisponíveis agora: %s", exc)
+            lic = ""
+        if lic:
+            parts.append(lic)
         parts.append(f"Quem está falando agora: {pessoa}. Pessoas da casa: {', '.join(self.people)}.")
         try:
             ev = agenda_mod.today((self.agenda_cache or {}).get("eventos", []), self.s.timezone)
@@ -392,12 +402,13 @@ class Brain:
         return "Ferramenta desconhecida."
 
     # ------------------------------------------------------------------ depois de cada conversa
-    def after_turn(self, pessoa: str, canal: str, pergunta: str, resposta: str) -> None:
+    def after_turn(self, pessoa: str, canal: str, pergunta: str, resposta: str, ms: int | None = None,
+                   ferramentas: list[str] | None = None) -> None:
         """Guarda a conversa e, 2 min depois da última fala, aprende o que valer a pena (uma vez por conversa)."""
         try:
             self.memory.log_turn(pessoa, canal, "user", pergunta)
             if resposta:
-                self.memory.log_turn(pessoa, canal, "assistant", resposta)
+                self.memory.log_turn(pessoa, canal, "assistant", resposta, ms, ferramentas)
         except Exception as exc:
             log.info("Memória: conversa não registrada (%s)", exc)
             return
@@ -417,8 +428,29 @@ class Brain:
         if novas:
             log.info("Memória aprendeu %d coisa(s) de %s", len(novas), pessoa)
 
+    def lesson_reply(self, texto: str) -> str | None:
+        """Resposta à revisão das lições do agente ('lições ok' / 'lições tira 2'). None se não for isso."""
+        r = parse_lesson_reply(texto)
+        if not r:
+            return None
+        rev = self.lessons.meta("revisao") or {}
+        ids = [i for i in rev.get("ids", []) if self.lessons.get(i)] if rev.get("ate", 0) >= time.time() else []
+        if not ids:
+            return "Não tenho lições esperando resposta agora. Elas ficam em Ajustes › AGENTE."
+        self.lessons.meta("revisao", None)
+        tirar = [ids[n - 1] for n in r.get("numeros", []) if 1 <= n <= len(ids)] if r["acao"] == "recusar" else []
+        for lid in ids:
+            self.lessons.set_state(lid, "recusada" if lid in tirar else "ativa")
+        if r["acao"] == "recusar" and not tirar:
+            return "Não achei esses números; aprovei todas."
+        ok = len(ids) - len(tirar)
+        return f"📚 Combinado: {ok} lição(ões) valendo" + (f" e {len(tirar)} descartada(s)." if tirar else ".")
+
     def review_reply(self, pessoa: str, texto: str) -> str | None:
-        """Resposta à revisão da noite ('ok' / 'esquece 2'). None se não for isso."""
+        """Resposta à revisão da noite ('ok' / 'esquece 2') ou das lições. None se não for isso."""
+        lic = self.lesson_reply(texto)
+        if lic:
+            return lic
         rev = (self.st.get("revisao") or {}).get(pessoa)
         if not rev or rev.get("ate", 0) < time.time():
             return None

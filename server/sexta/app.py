@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 import logging
+import os
 import re
 import time
 from contextlib import asynccontextmanager
@@ -199,6 +200,11 @@ class MemoriaIn(BaseModel):
     pessoa: str = Field(default="", max_length=40)
 
 
+class LicaoPatch(BaseModel):
+    estado: str | None = None  # pendente | ativa | recusada
+    licao: str | None = Field(default=None, max_length=400)
+
+
 class MemoriaPatch(BaseModel):
     texto: str | None = Field(default=None, max_length=400)
     tipo: str | None = None
@@ -286,6 +292,21 @@ def create_app(
             except Exception as exc:  # bot fora do ar etc.
                 logging.getLogger("sexta").info("Câmeras sem foto nova agora: %s", exc)
             await asyncio.sleep(settings.camera_snap)
+
+    async def _agent_watch():
+        # O agente vigia roda à parte (python -m sexta.agente). Se ele parar, o servidor abre outro (só no Windows).
+        if os.environ.get("SEXTA_AGENTE_AUTO", "1") == "0":
+            return
+        from .agente import spawn_agent
+        await asyncio.sleep(90)
+        while True:
+            try:
+                st = _agent_status()
+                if time.time() - float(st.get("atualizado") or 0) > 600 and await asyncio.to_thread(spawn_agent):
+                    logging.getLogger("sexta").info("Agente vigia estava parado: abri de novo")
+            except Exception as exc:
+                logging.getLogger("sexta").info("Não consegui abrir o agente: %s", exc)
+            await asyncio.sleep(600)
 
     vstate = vigias.VigiaState(store.path.parent / "vigias.json")
 
@@ -419,6 +440,7 @@ def create_app(
         state["cam_watch"] = asyncio.create_task(_cam_watch())
         state["vigias"] = asyncio.create_task(_vigias())
         state["brain_loop"] = asyncio.create_task(state["brain"].loop())
+        state["agent_watch"] = asyncio.create_task(_agent_watch())
         try:
             yield
         finally:
@@ -487,6 +509,7 @@ def create_app(
         items.append(saude.disk(store.path.parent))
         if bot:
             items.append(saude.age("Carro (Bluelink)", fuel_log.rows[-1]["t"] if fuel_log.rows else None, 30, 72, "leitura"))
+        items.append(saude.agent(_agent_status()))
         items.append(saude.age("Cópia de segurança", saude.last_backup(store.path.parent / "backups"), 30, 72, "cópia"))
         return saude.report(items)
 
@@ -578,14 +601,23 @@ def create_app(
         out["recados"] = [i for i in reversed(inbox.items) if not i.get("visto")][:5]
         return out
 
+    def _from_agent(request: Request) -> bool:
+        """Pergunta da prova do agente vigia: não entra no histórico nem na memória."""
+        sent = request.headers.get("x-sexta-agente") or ""
+        return bool(sent) and secrets.compare_digest(sent, _inbox_token())
+
     @app.post("/api/chat")
-    async def chat(req: ChatRequest):
+    async def chat(req: ChatRequest, request: Request):
         history = [m.model_dump() for m in req.messages]
         image = req.image if req.image and wants_vision(history[-1]["content"]) else None
         pessoa = state["brain"].person(req.pessoa or settings.pessoa_tela)
+        t0 = time.perf_counter()
         try:
             out = await state["assistant"].reply(history, await _panel(), image_b64=image, pessoa=pessoa)
-            state["brain"].after_turn(pessoa, "tela", history[-1]["content"], out.get("text", ""))
+            out["ms"] = ms = int((time.perf_counter() - t0) * 1000)
+            if not _from_agent(request):
+                state["brain"].after_turn(pessoa, "tela", history[-1]["content"], out.get("text", ""),
+                                          ms, out.get("tools"))
             return out
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
@@ -1228,11 +1260,13 @@ def create_app(
         if rev:
             return {"texto": rev, "pessoa": pessoa}
         history = brain.memory.recent_history(pessoa, body.canal) + [{"role": "user", "content": texto}]
+        t0 = time.perf_counter()
         try:
             out = await state["assistant"].reply(history, await _panel(), pessoa=pessoa)
         except httpx.HTTPError as exc:
             raise HTTPException(status_code=503, detail=f"IA local fora do ar: {exc.__class__.__name__}")
-        brain.after_turn(pessoa, body.canal, texto, out.get("text", ""))
+        brain.after_turn(pessoa, body.canal, texto, out.get("text", ""), int((time.perf_counter() - t0) * 1000),
+                         out.get("tools"))
         return {"texto": out.get("text", ""), "pessoa": pessoa, "fontes": out.get("sources", [])[:3]}
 
     def _tipo(t: str | None) -> str:
@@ -1274,6 +1308,41 @@ def create_app(
     async def memoria_delete(mid: int):
         if not state["brain"].memory.delete(mid):
             raise HTTPException(status_code=404, detail="Lembrança não encontrada.")
+        return {"ok": True}
+
+    # ---------------- Agente vigia e professor (processo à parte: python -m sexta.agente) ----------------
+    def _agent_status() -> dict:
+        try:
+            return json.loads((store.path.parent / "agente.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    @app.get("/api/agente")
+    async def agente_view():
+        les = state["brain"].lessons
+        st = _agent_status()
+        vivo = bool(st) and time.time() - float(st.get("atualizado") or 0) < 300
+        return {"vivo": vivo, "status": st, "licoes": les.list(limit=100), "estatisticas": les.stats(),
+                "aprovar": settings.agente_aprovar}
+
+    @app.patch("/api/agente/licoes/{lid}")
+    async def agente_licao_edit(lid: int, body: LicaoPatch):
+        les = state["brain"].lessons
+        if not les.get(lid):
+            raise HTTPException(status_code=404, detail="Lição não encontrada.")
+        try:
+            if body.licao is not None:
+                les.edit(lid, body.licao)
+            if body.estado is not None:
+                les.set_state(lid, body.estado)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        return les.get(lid)
+
+    @app.delete("/api/agente/licoes/{lid}")
+    async def agente_licao_delete(lid: int):
+        if not state["brain"].lessons.delete(lid):
+            raise HTTPException(status_code=404, detail="Lição não encontrada.")
         return {"ok": True}
 
     def _reminders_view() -> dict:

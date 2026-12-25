@@ -131,6 +131,12 @@ class Memory:
                     id INTEGER PRIMARY KEY, pessoa TEXT, canal TEXT, quando REAL, papel TEXT, texto TEXT);
                 CREATE INDEX IF NOT EXISTS conv_quando ON conversas(quando);
             """)
+            cols = {r[1] for r in self.db.execute("PRAGMA table_info(conversas)").fetchall()}
+            # tempo da resposta e ferramentas usadas: o agente vigia usa para achar respostas lentas ou erradas
+            if "ms" not in cols:
+                self.db.execute("ALTER TABLE conversas ADD COLUMN ms INTEGER")
+            if "ferramentas" not in cols:
+                self.db.execute("ALTER TABLE conversas ADD COLUMN ferramentas TEXT")
             try:
                 self.db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS mem_fts USING fts5(texto, content='', tokenize='unicode61 remove_diacritics 2')")
                 self.fts = True
@@ -442,10 +448,12 @@ class Memory:
             return out
 
     # ------------------------------------------------------------------ conversas (para o resumo do dia)
-    def log_turn(self, pessoa: str, canal: str, papel: str, texto: str) -> None:
+    def log_turn(self, pessoa: str, canal: str, papel: str, texto: str, ms: int | None = None,
+                 ferramentas: list[str] | None = None) -> None:
         with self._lock:
-            self.db.execute("INSERT INTO conversas (pessoa, canal, quando, papel, texto) VALUES (?,?,?,?,?)",
-                            (pessoa, canal, time.time(), papel, (texto or "")[:2000]))
+            self.db.execute("INSERT INTO conversas (pessoa, canal, quando, papel, texto, ms, ferramentas) VALUES (?,?,?,?,?,?,?)",
+                            (pessoa, canal, time.time(), papel, (texto or "")[:2000], ms,
+                             ",".join(ferramentas) if ferramentas else None))
             # guarda 60 dias de conversa
             self.db.execute("DELETE FROM conversas WHERE quando < ?", (time.time() - 60 * 86400,))
             self.db.commit()
